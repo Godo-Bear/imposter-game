@@ -1,0 +1,16 @@
+{
+  "name": "imposter-game",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Sus Sleuth: a find-the-imposter party game you can play on one or many phones.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node scripts/test-game.mjs",
+    "icons": "node scripts/make-icons.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.50.0"
+  }
+}

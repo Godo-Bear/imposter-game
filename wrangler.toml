@@ -1,0 +1,22 @@
+# Cloudflare Worker config for Sus Sleuth.
+# "name" must match the project name in the Cloudflare dashboard.
+name = "imposter-game"
+main = "src/worker.js"
+compatibility_date = "2025-11-01"
+
+[assets]
+directory = "./public"
+binding = "ASSETS"
+# Let the Worker handle API + websocket routes; everything else is static.
+run_worker_first = ["/api/*"]
+
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["Room"]
+
+[observability]
+enabled = true
