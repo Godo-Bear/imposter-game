@@ -63,7 +63,7 @@ The menus come in **English, Español and Français** (picked on the home screen
 
 ## Options
 - **Background music** during the discussion (made in code, works offline, one style per theme), with its own on/off switch
-- **Sound effects & vibration** (made in code, so they work offline). The reveal sounds and buzzes the same for every role, so it never gives the imposter away. Both can be switched off on the home screen.
+- **Sound effects & vibration** (made in code, so they work offline). The reveal sounds and buzzes the same for every role, so it never gives the imposter away. Sound, music, vibration, theme and language are all in **⚙️ Settings** on the home screen.
 - **Characters**: every player picks an emoji character, shown on the table, suspect cards and results
 - Number of imposters
 - **Imposter clue**: nothing / topic / topic + a loose hint word

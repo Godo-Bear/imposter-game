@@ -330,7 +330,8 @@ function modeList(selected, act) {
   return `<div class="mode-list">${MODES.map((m) => `
     <button class="mode-card ${m.id === selected ? 'selected' : ''}" data-act="${act}" data-arg="${m.id}">
       <div class="emoji">${m.icon}</div>
-      <div><b>${m.name}</b><div class="tag">${m.tag}</div><p>${m.desc}</p></div>
+      <div><b>${m.name}</b><div class="tag">${m.tag}</div></div>
+      <span class="chev">›</span>
     </button>`).join('')}</div>`;
 }
 
@@ -370,18 +371,12 @@ function settingsHTML(st, n, editable) {
   let html = `<div class="settings ${editable ? '' : 'readonly'}">`;
   html += `<section class="group"><h3 class="group-title">🦹 Imposters</h3><div class="panel tight">${g1}</div></section>`;
 
-  // Group 2: extra roles (Classic)
-  if (mode === 'classic') {
-    const extras = extraRoleCount(st);
-    html += `<section class="group"><h3 class="group-title">🎭 Extra roles <span class="muted">${extras ? `${extras} on` : 'optional'}</span></h3>
-      <div class="role-grid">${EXTRA_ROLES.map((r) => `
-        <button class="role-tile ${st.roles[r.id] ? 'on' : ''}" data-act="toggleRole" data-arg="${r.id}" aria-pressed="${!!st.roles[r.id]}">
-          <span class="rt-top"><span class="rt-icon">${r.icon}</span><span class="team team-${r.team.toLowerCase()}">${r.team}</span></span>
-          <b>${r.name}</b><small>${r.short}</small>
-        </button>`).join('')}</div></section>`;
-  }
+  // Topics (not used by Questions mode)
+  if (mode !== 'questions') html += `<section class="group"><h3 class="group-title">🗂️ Topics <span class="muted">${st.categories.length} of ${cats.length}</span>
+      <span class="group-actions"><button class="btn-link small" data-act="catsAll">All</button><button class="btn-link small" data-act="catsNone">None</button></span></h3>
+    <div class="chips">${cats.map((c) => `<button class="chip ${st.categories.includes(c.id) ? 'on' : ''} ${c.adult ? 'adult' : ''}" data-act="toggleCat" data-arg="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div></section>`;
 
-  // Group: Draw mode
+  // Draw mode
   if (mode === 'draw') {
     html += `<section class="group"><h3 class="group-title">🎨 Drawing</h3><div class="panel tight">
       <div class="set-row col"><div class="txt"><b>Each turn</b><small>${st.drawRule === 'line' ? 'One stroke, then it passes automatically.' : 'Draw as much as you like, then tap Done.'}</small></div>
@@ -393,23 +388,30 @@ function settingsHTML(st, n, editable) {
     </div></section>`;
   }
 
-  // Group: content
-  html += `<section class="group"><h3 class="group-title">🔞 Content</h3><div class="panel tight">
-    <div class="set-row col"><div class="txt"><b>Who's playing?</b><small>${{ family: 'Family friendly: nothing grown-up, great with kids.', standard: 'The normal mix.', spicy: 'Adds 18+ party topics and questions (dating, nights out, awkward moments). Nothing explicit.' }[st.content]}</small></div>
-      ${seg('content', [['family', '👨‍👩‍👧 Family'], ['standard', '🙂 Standard'], ['spicy', '🌶️ Spicy 18+']])}</div>
-    <div class="set-row col"><div class="txt"><b>Word language</b><small>${mode === 'questions' ? 'Questions' : 'Words'}: ${langInfo(st.lang).name}</small></div>
-      <div class="seg" translate="no">${LANGS.map((l) => `<button class="${st.lang === l.id ? 'on' : ''}" data-act="setSetting" data-key="lang" data-arg="${l.id}">${langInfo(l.id).flag} ${langInfo(l.id).name}</button>`).join('')}</div></div>
-  </div></section>`;
-
-  // Group 3: topics
-  if (mode !== 'questions') html += `<section class="group"><h3 class="group-title">🗂️ Topics <span class="muted">${st.categories.length} of ${cats.length}</span>
-      <span class="group-actions"><button class="btn-link small" data-act="catsAll">All</button><button class="btn-link small" data-act="catsNone">None</button></span></h3>
-    <div class="chips">${cats.map((c) => `<button class="chip ${st.categories.includes(c.id) ? 'on' : ''} ${c.adult ? 'adult' : ''}" data-act="toggleCat" data-arg="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div></section>`;
-
-  // Group 4: timer
+  // Timer
   html += `<section class="group"><h3 class="group-title">⏱️ Discussion timer</h3>
     ${mode === 'blitz' ? '<div class="panel tight"><p class="help" style="margin:0">Blitz always uses a 90 second timer.</p></div>'
     : seg('timer', [[0, 'Off'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}</section>`;
+
+  // Extra roles (Classic): one compact row each
+  if (mode === 'classic') {
+    const extras = extraRoleCount(st);
+    html += `<section class="group"><h3 class="group-title">🎭 Extra roles <span class="muted">${extras ? `${extras} on` : 'optional'}</span></h3>
+      <div class="panel tight role-list">${EXTRA_ROLES.map((r) => `
+        <button class="role-row ${st.roles[r.id] ? 'on' : ''}" data-act="toggleRole" data-arg="${r.id}" aria-pressed="${!!st.roles[r.id]}">
+          <span class="rr-icon">${r.icon}</span>
+          <span class="rr-txt"><b>${r.name} <span class="team team-${r.team.toLowerCase()}">${r.team}</span></b><small>${r.short}</small></span>
+          <span class="switch ${st.roles[r.id] ? 'on' : ''}" aria-hidden="true"></span>
+        </button>`).join('')}</div></section>`;
+  }
+
+  // Words & content
+  html += `<section class="group"><h3 class="group-title">🔞 Words &amp; content</h3><div class="panel tight">
+    <div class="set-row col"><div class="txt"><b>Who's playing?</b><small>${{ family: 'Family friendly: nothing grown-up, great with kids.', standard: 'The normal mix.', spicy: 'Adds 18+ party topics and questions (dating, nights out, awkward moments). Nothing explicit.' }[st.content]}</small></div>
+      ${seg('content', [['family', '👨‍👩‍👧 Family'], ['standard', '🙂 Standard'], ['spicy', '🌶️ Spicy 18+']])}</div>
+    <div class="set-row col"><div class="txt"><b>Word language</b></div>
+      <div class="seg" translate="no">${LANGS.map((l) => `<button class="${st.lang === l.id ? 'on' : ''}" data-act="setSetting" data-key="lang" data-arg="${l.id}">${langInfo(l.id).flag} ${langInfo(l.id).name}</button>`).join('')}</div></div>
+  </div></section>`;
   html += '</div>';
   return html;
 }
@@ -627,11 +629,7 @@ const SCREENS = {
         ${canInstall ? `<button class="home-card" data-act="install"><div class="emoji">📲</div><div><b>Add to home screen</b><small>Install it like an app, works offline</small></div><span class="chev">›</span></button>` : ''}
       </div>
       <div class="fx-toggles">
-        <button class="fx-btn ${soundEnabled() ? 'on' : ''}" data-act="toggleSound" aria-pressed="${soundEnabled()}">${soundEnabled() ? '🔊 Sounds' : '🔇 Sounds'}</button>
-        <button class="fx-btn ${musicEnabled() ? 'on' : ''}" data-act="toggleMusic" aria-pressed="${musicEnabled()}">${musicEnabled() ? '🎵 Music' : '🔇 Music'}</button>
-        <button class="fx-btn on" data-act="themeModal">🎨 ${theme().icon} ${theme().name}</button>
-        <button class="fx-btn on" data-act="langModal" translate="no">🌐 ${langInfo(uiLang).flag} ${langInfo(uiLang).name}</button>
-        ${canVibrate() ? `<button class="fx-btn ${vibeEnabled() ? 'on' : ''}" data-act="toggleVibe" aria-pressed="${vibeEnabled()}">${vibeEnabled() ? '📳 Vibration' : '📴 Vibration'}</button>` : ''}
+        <button class="fx-btn on" data-act="prefsModal">⚙️ Settings <span class="fx-sum" translate="no">${soundEnabled() ? '🔊' : '🔇'} ${musicEnabled() ? '🎵' : ''} ${theme().icon} ${langInfo(uiLang).flag}</span></button>
       </div>
       ${offlineBadge()}
       <p class="center muted small" style="margin-top:auto">3–${MAX_PLAYERS} players · ${categoriesFor(S.settings.lang).length} topics · ${categoriesFor(S.settings.lang).reduce((s, c) => s + c.words.length, 0)} words</p>`;
@@ -1434,6 +1432,23 @@ function modalHTML() {
           <span class="th-icon">${t.icon}</span><b>${t.name}</b><small>${t.sub}</small>
           <span class="sw">${t.swatch.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
         </button>`).join('')}</div>`;
+  } else if (m.type === 'prefs') {
+    const sw = (on, act) => `<span class="switch ${on ? 'on' : ''}" aria-hidden="true"></span>`;
+    const tog = (icon, label, sub, on, act) => `<button class="set-row pref" data-act="${act}" aria-pressed="${on}"><div class="txt"><b>${icon} ${label}</b>${sub ? `<small>${sub}</small>` : ''}</div>${sw(on)}</button>`;
+    body = `<h2 class="typed" style="font-weight:400">Settings</h2>
+      <div class="panel tight">
+        ${tog('🔊', 'Sounds', '', soundEnabled(), 'toggleSound')}
+        ${tog('🎵', 'Music', 'Plays during the discussion', musicEnabled(), 'toggleMusic')}
+        ${canVibrate() ? tog('📳', 'Vibration', '', vibeEnabled(), 'toggleVibe') : ''}
+      </div>
+      <h3 class="group-title" style="margin:6px 0 0">🎨 Theme</h3>
+      <div class="theme-grid">${THEMES.map((t) => `
+        <button class="theme-card ${t.id === themeId ? 'on' : ''}" data-act="setTheme" data-arg="${t.id}" style="background:linear-gradient(160deg, ${t.swatch[0]}, ${t.swatch[0]}ee);color:${t.swatch[2]}">
+          <span class="th-icon">${t.icon}</span><b>${t.name}</b><small>${t.sub}</small>
+          <span class="sw">${t.swatch.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
+        </button>`).join('')}</div>
+      <h3 class="group-title" style="margin:6px 0 0">🌐 Language</h3>
+      <div class="seg" translate="no">${UI_LANGS.map((l) => `<button class="${l.id === uiLang ? 'on' : ''}" data-act="setLang" data-arg="${l.id}">${l.flag} ${l.name}</button>`).join('')}</div>`;
   } else if (m.type === 'lang') {
     body = `<h2 class="typed" style="font-weight:400">Pick a language</h2>
       <p class="muted small" style="margin:0">Menus and buttons. Word lists are chosen in the case rules.</p>
@@ -1630,10 +1645,11 @@ const A = {
     setMusic(!musicEnabled());
     if (musicEnabled()) unlock();
     render();
-    toast(musicEnabled() ? '🎵 Music on (plays during the discussion)' : '🔇 Music off');
+    if (!S.modal) toast(musicEnabled() ? '🎵 Music on (plays during the discussion)' : '🔇 Music off');
   },
   toggleVibe() { setVibe(!vibeEnabled()); render(); },
   themeModal() { S.modal = { type: 'theme' }; render(); },
+  prefsModal() { S.modal = { type: 'prefs' }; render(); },
   langModal() { S.modal = { type: 'lang' }; render(); },
   setLang(el) {
     const l = el.dataset.arg;
@@ -1642,7 +1658,7 @@ const A = {
     // Words follow the menus unless the player picked a different word language.
     if (S.settings.lang === prev && LANGS.some((x) => x.id === l)) { S.settings = normalizeSettings({ ...S.settings, lang: l }); saveSettings(); }
     if (S.on && S.on.client) S.on.client.send({ t: 'lang', lang: l });
-    S.modal = null;
+    if (!S.modal || S.modal.type !== 'prefs') S.modal = null;
     render();
   },
   setTheme(el) {

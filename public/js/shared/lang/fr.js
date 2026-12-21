@@ -543,6 +543,10 @@ export default {
     'Guess the secret word to steal the win. One shot (any imposter can answer).': "Devine le mot secret pour voler la victoire. Un seul essai (n'importe quel imposteur peut répondre).",
     'Guess imposters: start the vote': 'Désigner les imposteurs : lancer le vote',
     'Rejoin room': 'Revenir au salon',
+    'Settings': 'Réglages',
+    'Words & content': 'Mots et contenu',
+    'Plays during the discussion': 'Pendant le débat',
+    'Theme': 'Thème',
   },
 
   patterns: [

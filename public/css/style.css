@@ -681,3 +681,33 @@ body[data-theme="pirate"] .title { letter-spacing: 3px; }
 /* language picker */
 .lang-list { display: grid; gap: 8px; margin: 12px 0; }
 .lang-list .home-card { padding: 12px 14px; }
+
+/* ---- cleaner layout ---- */
+/* mode picker: name + one line, with an arrow */
+.mode-card { align-items: center; padding: 14px 16px; }
+.mode-card .emoji { width: 48px; height: 48px; font-size: 30px; }
+.mode-card > div:nth-child(2) { flex: 1; min-width: 0; }
+.mode-card .tag { margin: 2px 0 0; font-weight: 600; color: var(--muted); }
+.mode-card.selected .tag { color: var(--gold2); }
+.mode-card .chev { color: var(--muted); font-size: 22px; flex: none; }
+.mode-list { gap: 10px; }
+
+/* extra roles: one row each with a switch */
+.role-list { padding-top: 2px; padding-bottom: 2px; }
+.role-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 0; text-align: left; background: none; border: 0; color: inherit; }
+.role-row + .role-row { border-top: 1px solid var(--line); }
+.role-row .rr-icon { font-size: 24px; width: 30px; text-align: center; flex: none; }
+.role-row .rr-txt { flex: 1; min-width: 0; }
+.role-row .rr-txt b { display: flex; align-items: center; gap: 6px; font-size: 15px; }
+.role-row .rr-txt b .team { margin: 0; font-size: 10px; }
+.role-row .rr-txt small { display: block; color: var(--muted); font-size: 13px; line-height: 1.3; margin-top: 1px; }
+.role-row .switch { pointer-events: none; }
+
+/* settings sheet */
+.set-row.pref { width: 100%; text-align: left; background: none; border: 0; color: inherit; }
+.set-row.pref .switch { pointer-events: none; }
+.modal .theme-grid { margin: 0; }
+.fx-btn .fx-sum { margin-left: 6px; opacity: .85; font-weight: 400; }
+
+/* topic chips a little tighter */
+.chip { padding: 8px 11px; font-size: 13.5px; }
