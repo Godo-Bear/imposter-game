@@ -351,3 +351,21 @@ h1, h2, h3 { margin: 0; }
 .readonly { pointer-events: none; opacity: .8; display: flex; flex-direction: column; gap: 16px; }
 .readonly > * { margin: 0; }
 div:not(.readonly) > .panel + .panel { margin-top: 0; }
+.qr-wrap { width: min(62vw, 240px); margin: 8px auto 6px; padding: 8px; background: #fff; border-radius: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.25); }
+.qr { display: block; width: 100%; height: auto; }
+.room-code .code.code-long { font-size: clamp(22px, 7.4vw, 32px); letter-spacing: 3px; padding-left: 3px; }
+.code-input.code-long { font-size: clamp(20px, 7vw, 30px); letter-spacing: 3px; padding-left: 3px; }
+.starter-banner { text-align: center; padding: 16px 14px 14px; border-radius: var(--radius);
+  background: radial-gradient(circle at 50% 0%, rgba(243,205,122,.22), transparent 70%), linear-gradient(180deg, #3a2f1b, #241c10);
+  border: 1px solid #6b5326; box-shadow: 0 10px 30px rgba(217,168,78,.12); animation: screenIn .5s .1s both; }
+.starter-mic { font-size: 40px; line-height: 1; margin: 8px 0 4px; animation: float 2.4s ease-in-out infinite; }
+.starter-name { font-family: var(--type); font-size: clamp(28px, 9vw, 40px); color: var(--gold2); line-height: 1.05; word-break: break-word; }
+.starter-sub { color: #d3cbb8; font-size: 14px; margin-top: 6px; }
+
+.team { font-size: 10px; font-weight: 800; letter-spacing: .5px; text-transform: uppercase; padding: 2px 6px; border-radius: 6px; vertical-align: middle; margin-left: 4px; }
+.team-crew { background: rgba(95,174,126,.18); color: var(--green); }
+.team-imposters { background: rgba(214,69,65,.2); color: #ff8a80; }
+.team-solo { background: rgba(155,122,216,.2); color: #c7b0f5; }
+.role-mole { background: rgba(214,69,65,.2); color: #ff8a80; }
+.role-witness, .role-bodyguard { background: rgba(90,155,216,.2); color: #9ec9f2; }
+.role-twin { background: rgba(95,174,126,.18); color: var(--green); }

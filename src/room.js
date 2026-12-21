@@ -133,6 +133,7 @@ export class Room extends DurableObject {
       guess: s.guess,
       points: s.points,
       endsAt: s.endsAt,
+      blocked: s.blocked || null,
       now: Date.now(),
       round: r ? {
         id: r.id,
@@ -187,6 +188,8 @@ export class Room extends DurableObject {
     s.guess = null;
     s.points = null;
     s.endsAt = null;
+    s.blockUsed = false;
+    s.blocked = null;
     return null;
   }
 
@@ -211,7 +214,15 @@ export class Room extends DurableObject {
     const r = s.round;
     const valid = [...new Set(targets)].filter((id) => id in r.roles);
     s.accused = valid;
-    const res = resolveAccusation(r, valid);
+    const res = resolveAccusation(r, valid, { blockUsed: s.blockUsed });
+    if (res.type === 'blocked') {
+      s.blockUsed = true;
+      s.blocked = res.protectedId;
+      s.accused = null;
+      s.votes = {};
+      s.phase = 'discuss';
+      return;
+    }
     if (res.type === 'guess') {
       s.phase = 'guess';
       s.outcome = null;

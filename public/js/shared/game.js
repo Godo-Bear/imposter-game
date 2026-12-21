@@ -6,16 +6,12 @@ export const APP_NAME = 'Sus Sleuth';
 
 export const MODES = [
   {
-    id: 'classic', name: 'Classic', icon: '🕵️', tag: 'The original whodunnit',
-    desc: 'Everyone gets the secret word except the imposter(s). Give clues that prove you know it — without handing it to the imposter.',
+    id: 'classic', name: 'Classic', icon: '🕵️', tag: 'The original, with optional extra roles',
+    desc: 'Everyone gets the secret word except the imposter(s). Switch on extra roles like the Jester, Mole or Bodyguard for more chaos.',
   },
   {
-    id: 'party', name: 'Party', icon: '🎭', tag: 'Extra roles, extra chaos',
-    desc: 'Adds secret roles: the Jester wants to be accused, the Detective gets a lead, and the Accomplice secretly helps the imposter.',
-  },
-  {
-    id: 'undercover', name: 'Undercover', icon: '🎩', tag: "Imposters don't know it",
-    desc: "Imposters get a similar — but different — word and aren't told they're the imposter. Anyone could be wrong…",
+    id: 'undercover', name: 'Undercover', icon: '🎩', tag: 'Everyone gets a word, but one is different',
+    desc: "Nobody knows who the imposter is, not even the imposter. Their word is close to the real one (e.g. Waffles vs Pancakes), so spot the clue that's slightly off.",
   },
   {
     id: 'mystery', name: 'Mystery', icon: '❓', tag: 'How many? Nobody knows',
@@ -29,12 +25,29 @@ export const MODES = [
 export const MODE_MAP = Object.fromEntries(MODES.map((m) => [m.id, m]));
 
 export const ROLES = {
-  crew: { name: 'Crew', icon: '🕵️', tone: 'crew' },
-  imposter: { name: 'Imposter', icon: '🦹', tone: 'imposter' },
-  jester: { name: 'Jester', icon: '🃏', tone: 'jester' },
-  detective: { name: 'Detective', icon: '🔍', tone: 'detective' },
-  accomplice: { name: 'Accomplice', icon: '🤝', tone: 'imposter' },
+  crew: { name: 'Crew', icon: '🕵️', tone: 'crew', team: 'crew' },
+  imposter: { name: 'Imposter', icon: '🦹', tone: 'imposter', team: 'imposters' },
+  jester: { name: 'Jester', icon: '🃏', tone: 'jester', team: 'jester' },
+  detective: { name: 'Detective', icon: '🔍', tone: 'detective', team: 'crew' },
+  witness: { name: 'Witness', icon: '👁️', tone: 'detective', team: 'crew' },
+  bodyguard: { name: 'Bodyguard', icon: '🛡️', tone: 'detective', team: 'crew' },
+  twin: { name: 'Twin', icon: '👯', tone: 'crew', team: 'crew' },
+  mole: { name: 'Mole', icon: '🐀', tone: 'imposter', team: 'imposters' },
+  accomplice: { name: 'Accomplice', icon: '🤝', tone: 'imposter', team: 'imposters' },
 };
+
+// Optional extra roles (Classic mode). Order matters for offline codes.
+export const EXTRA_ROLES = [
+  { id: 'jester', icon: '🃏', name: 'Jester', team: 'Solo', desc: 'Knows the word but wants to be accused. If the group votes for them, they win alone.' },
+  { id: 'detective', icon: '🔍', name: 'Detective', team: 'Crew', desc: 'Gets a lead: one of two names is an imposter.' },
+  { id: 'witness', icon: '👁️', name: 'Witness', team: 'Crew', desc: 'Saw one player at the scene who is definitely not an imposter.' },
+  { id: 'bodyguard', icon: '🛡️', name: 'Bodyguard', team: 'Crew', desc: 'Secretly protects one player. The first time that player is accused, the accusation is blocked.' },
+  { id: 'twins', icon: '👯', name: 'Twins', team: 'Crew', desc: 'Two crew members who know each other are innocent. Takes 2 players.' },
+  { id: 'mole', icon: '🐀', name: 'Mole', team: 'Imposters', desc: "Knows the word but plays for the imposters. The imposters know who the Mole is; the Mole doesn't know them." },
+  { id: 'accomplice', icon: '🤝', name: 'Accomplice', team: 'Imposters', desc: "Knows the word AND who the imposters are, but they don't know the Accomplice." },
+];
+const CREW_TEAM = new Set(['crew', 'detective', 'witness', 'bodyguard', 'twin']);
+const IMP_TEAM = new Set(['imposter', 'mole', 'accomplice']);
 
 export const DEFAULT_SETTINGS = {
   mode: 'classic',
@@ -43,24 +56,35 @@ export const DEFAULT_SETTINGS = {
   knowEachOther: true,
   categories: ['food', 'animals', 'places', 'jobs', 'household'],
   timer: 0, // seconds, 0 = off
-  roles: { jester: true, detective: true, accomplice: false },
+  roles: { jester: false, detective: false, witness: false, bodyguard: false, twins: false, mole: false, accomplice: false },
 };
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 20;
 
 // ---------- randomness ----------
-function rand() {
+function cryptoRand() {
   const a = new Uint32Array(1);
   crypto.getRandomValues(a);
   return a[0] / 4294967296;
 }
-export function randInt(n) { return Math.floor(rand() * n); }
-export function pick(arr) { return arr[randInt(arr.length)]; }
-export function shuffle(arr) {
+/** Deterministic PRNG (mulberry32), used by offline multi-phone mode. */
+export function seededRng(seed) {
+  let t = seed >>> 0;
+  return () => {
+    t = (t + 0x6D2B79F5) >>> 0;
+    let x = t;
+    x = Math.imul(x ^ (x >>> 15), x | 1);
+    x ^= x + Math.imul(x ^ (x >>> 7), x | 61);
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
+export function randInt(n, rng = cryptoRand) { return Math.floor(rng() * n); }
+export function pick(arr, rng = cryptoRand) { return arr[randInt(arr.length, rng)]; }
+export function shuffle(arr, rng = cryptoRand) {
   const a = arr.slice();
   for (let i = a.length - 1; i > 0; i--) {
-    const j = randInt(i + 1);
+    const j = randInt(i + 1, rng);
     [a[i], a[j]] = [a[j], a[i]];
   }
   return a;
@@ -70,9 +94,12 @@ export function shuffle(arr) {
 export function normalizeSettings(s) {
   const out = { ...DEFAULT_SETTINGS, ...(s || {}) };
   out.roles = { ...DEFAULT_SETTINGS.roles, ...((s && s.roles) || {}) };
-  if (!MODE_MAP[out.mode]) out.mode = 'classic';
+  if (!MODE_MAP[out.mode]) out.mode = 'classic'; // e.g. the old "party" mode
+  for (const k of Object.keys(out.roles)) if (!(k in DEFAULT_SETTINGS.roles)) delete out.roles[k];
+  for (const k of Object.keys(out.roles)) out.roles[k] = !!out.roles[k];
   if (!['none', 'category', 'hint'].includes(out.clue)) out.clue = 'category';
-  out.categories = (Array.isArray(out.categories) ? out.categories : []).filter((c) => CATEGORY_MAP[c]);
+  const chosen = Array.isArray(out.categories) ? out.categories : [];
+  out.categories = CATEGORIES.map((c) => c.id).filter((id) => chosen.includes(id));
   out.imposters = Math.max(1, Math.min(10, parseInt(out.imposters, 10) || 1));
   out.timer = Math.max(0, Math.min(900, parseInt(out.timer, 10) || 0));
   out.knowEachOther = !!out.knowEachOther;
@@ -84,9 +111,8 @@ export function maxImposters(n) {
 }
 
 export function extraRoleCount(settings) {
-  if (settings.mode !== 'party') return 0;
-  const r = settings.roles;
-  return (r.jester ? 1 : 0) + (r.detective ? 1 : 0) + (r.accomplice ? 1 : 0);
+  if (settings.mode !== 'classic') return 0;
+  return EXTRA_ROLES.reduce((n, r) => n + (settings.roles[r.id] ? (r.id === 'twins' ? 2 : 1) : 0), 0);
 }
 
 /** Returns an error string, or null if the game can start. */
@@ -97,7 +123,7 @@ export function validate(settings, n) {
   if (settings.imposters > maxImposters(n)) {
     return `Too many imposters for ${n} players (max ${maxImposters(n)}).`;
   }
-  if (settings.mode === 'party') {
+  if (settings.mode === 'classic' && extraRoleCount(settings)) {
     const extras = extraRoleCount(settings);
     if (settings.imposters + extras > n - 1) {
       return `Not enough players for ${settings.imposters} imposter(s) + ${extras} special role(s). Add players or turn some roles off.`;
@@ -111,8 +137,9 @@ export function effectiveTimer(settings) {
 }
 
 // ---------- word + imposter selection ----------
-export function pickWord(categoryIds, recent = []) {
-  const cats = categoryIds.map((id) => CATEGORY_MAP[id]).filter(Boolean);
+export function pickWord(categoryIds, recent = [], rng = cryptoRand) {
+  // Canonical order, so every phone builds the identical pool from a seed.
+  const cats = CATEGORIES.filter((c) => categoryIds.includes(c.id));
   const pool = [];
   for (const c of (cats.length ? cats : CATEGORIES)) {
     for (const w of c.words) pool.push({ cat: c, w });
@@ -120,7 +147,7 @@ export function pickWord(categoryIds, recent = []) {
   const recentSet = new Set(recent);
   let fresh = pool.filter((p) => !recentSet.has(p.w.word));
   if (!fresh.length) fresh = pool;
-  return pick(fresh);
+  return pick(fresh, rng);
 }
 
 export function streakKey(name) {
@@ -135,12 +162,12 @@ function streakWeight(streak) {
   return 1;
 }
 
-export function pickImposters(players, count, streaks = {}) {
+export function pickImposters(players, count, streaks = {}, rng = cryptoRand) {
   const pool = players.map((p) => ({ id: p.id, w: streakWeight(streaks[streakKey(p.name)] || 0) }));
   const chosen = [];
   for (let i = 0; i < count && pool.length; i++) {
     const total = pool.reduce((s, p) => s + p.w, 0);
-    let r = rand() * total;
+    let r = rng() * total;
     let idx = 0;
     for (; idx < pool.length - 1; idx++) {
       r -= pool[idx].w;
@@ -158,37 +185,61 @@ export function pickImposters(players, count, streaks = {}) {
  */
 export function createRound(players, rawSettings, ctx = {}) {
   const settings = normalizeSettings(rawSettings);
+  const rng = ctx.rng || cryptoRand;
   const n = players.length;
   const mode = settings.mode;
 
   let count = Math.min(settings.imposters, maxImposters(n));
   if (mode === 'mystery') {
     // Random count between 0 and the max chosen; 0 is a rare surprise.
-    count = rand() < 0.12 ? 0 : 1 + randInt(count);
+    count = rng() < 0.12 ? 0 : 1 + randInt(count, rng);
   }
 
-  const { cat, w } = pickWord(settings.categories, ctx.recent || []);
-  const imposters = pickImposters(players, count, ctx.streaks || {});
+  const { cat, w } = pickWord(settings.categories, ctx.recent || [], rng);
+  const imposters = pickImposters(players, count, ctx.streaks || {}, rng);
   const roles = {};
   for (const p of players) roles[p.id] = imposters.includes(p.id) ? 'imposter' : 'crew';
 
   let detectiveClue = null;
-  if (mode === 'party') {
-    const others = shuffle(players.filter((p) => roles[p.id] === 'crew').map((p) => p.id));
-    if (settings.roles.jester && others.length > 1) roles[others.pop()] = 'jester';
-    if (settings.roles.accomplice && imposters.length && others.length > 1) roles[others.pop()] = 'accomplice';
-    if (settings.roles.detective && others.length >= 1) {
-      const det = others.pop();
-      roles[det] = 'detective';
-      const innocents = players.filter((p) => p.id !== det && roles[p.id] !== 'imposter').map((p) => p.id);
-      if (imposters.length && innocents.length) {
-        detectiveClue = shuffle([pick(imposters), pick(innocents)]);
+  let witnessClue = null;
+  let protectedId = null;
+  let twins = null;
+  if (mode === 'classic') {
+    const R = settings.roles;
+    const pool = shuffle(players.filter((p) => roles[p.id] === 'crew').map((p) => p.id), rng);
+    // Always leave at least one ordinary crew member.
+    const take = (k = 1) => (pool.length > k ? pool.splice(pool.length - k, k) : null);
+    if (R.jester) { const t = take(); if (t) roles[t[0]] = 'jester'; }
+    if (R.mole && imposters.length) { const t = take(); if (t) roles[t[0]] = 'mole'; }
+    if (R.accomplice && imposters.length) { const t = take(); if (t) roles[t[0]] = 'accomplice'; }
+    if (R.twins) { const t = take(2); if (t) { roles[t[0]] = 'twin'; roles[t[1]] = 'twin'; twins = t; } }
+    if (R.bodyguard) {
+      const t = take();
+      if (t) {
+        roles[t[0]] = 'bodyguard';
+        protectedId = pick(players.filter((p) => p.id !== t[0]).map((p) => p.id), rng);
+      }
+    }
+    if (R.detective) {
+      const t = take();
+      if (t) {
+        roles[t[0]] = 'detective';
+        const innocents = players.filter((p) => p.id !== t[0] && roles[p.id] !== 'imposter').map((p) => p.id);
+        if (imposters.length && innocents.length) detectiveClue = shuffle([pick(imposters, rng), pick(innocents, rng)], rng);
+      }
+    }
+    if (R.witness) {
+      const t = take();
+      if (t) {
+        roles[t[0]] = 'witness';
+        const innocents = players.filter((p) => p.id !== t[0] && roles[p.id] !== 'imposter').map((p) => p.id);
+        if (innocents.length) witnessClue = pick(innocents, rng);
       }
     }
   }
 
   return {
-    id: Math.random().toString(36).slice(2, 10),
+    id: Math.floor(rng() * 2 ** 32).toString(36),
     mode,
     categoryId: cat.id,
     categoryName: cat.name,
@@ -200,7 +251,10 @@ export function createRound(players, rawSettings, ctx = {}) {
     count,
     roles,
     detectiveClue,
-    starter: pick(players).id,
+    witnessClue,
+    protectedId,
+    twins,
+    starter: pick(players, rng).id,
     clue: settings.clue,
     knowEachOther: settings.knowEachOther,
     timer: effectiveTimer(settings),
@@ -221,7 +275,7 @@ export function cardFor(round, id, nameOf = (x) => x) {
       role: 'secret', tone: 'crew', stamp: 'CLASSIFIED',
       title: 'Your secret word', word: isImp ? round.alt : round.word,
       category: cat,
-      notes: ['Someone at the table has a slightly different word… it might be you.'],
+      notes: ['Undercover mode: someone has a slightly different word, and it might be you!', 'Listen for a clue that feels a little off.'],
     };
   }
 
@@ -230,6 +284,8 @@ export function cardFor(round, id, nameOf = (x) => x) {
     let hint = null;
     if (round.clue === 'category' || round.clue === 'hint') category = cat;
     if (round.clue === 'hint') hint = round.hint;
+    const mole = Object.keys(round.roles).find((x) => round.roles[x] === 'mole');
+    if (mole) notes.push(`Your Mole: ${nameOf(mole)}. They know the word and are on your side, but don't know you.`);
     if (round.knowEachOther) {
       const partners = round.imposters.filter((x) => x !== id).map(nameOf);
       if (partners.length) notes.push(`Fellow imposter${partners.length > 1 ? 's' : ''}: ${partners.join(', ')}`);
@@ -256,6 +312,27 @@ export function cardFor(round, id, nameOf = (x) => x) {
     notes.push("Use your lead wisely — don't make it obvious you have one.");
     return { ...base, tone: 'detective', stamp: 'DETECTIVE', title: "You're the Detective", notes };
   }
+  if (role === 'mole') {
+    return {
+      ...base, tone: 'imposter', stamp: 'MOLE', title: "You're the Mole",
+      notes: ["You know the word, but you're secretly on the imposters' side.", "They know who you are; you don't know who they are. Help them blend in. You win if they escape."],
+    };
+  }
+  if (role === 'witness') {
+    if (round.witnessClue) notes.push(`You saw ${nameOf(round.witnessClue)} at the scene. They're definitely NOT an imposter.`);
+    notes.push('Careful: being innocent doesn\'t mean they\'re on your side…');
+    return { ...base, tone: 'detective', stamp: 'WITNESS', title: "You're the Witness", notes };
+  }
+  if (role === 'bodyguard') {
+    notes.push(`You're secretly protecting ${nameOf(round.protectedId)}.`);
+    notes.push('The first time the group accuses them, the accusation is blocked.');
+    return { ...base, tone: 'detective', stamp: 'BODYGUARD', title: "You're the Bodyguard", notes };
+  }
+  if (role === 'twin') {
+    const other = (round.twins || []).find((x) => x !== id);
+    notes.push(`Your twin is ${nameOf(other)}. You're both crew, so you can trust each other.`);
+    return { ...base, tone: 'crew', stamp: 'TWIN', title: "You're a Twin", notes };
+  }
   if (role === 'accomplice') {
     const imps = round.imposters.map(nameOf);
     notes.push(`The imposter${imps.length > 1 ? 's are' : ' is'}: ${imps.join(', ')}`);
@@ -269,9 +346,12 @@ export function cardFor(round, id, nameOf = (x) => x) {
 
 /**
  * Resolve the group's accusation.
- * Returns { type: 'guess' | 'jester' | 'imposters' | 'crew' | 'nobody', reason, correct }
+ * Returns { type: 'blocked' | 'guess' | 'jester' | 'imposters' | 'crew' | 'nobody', reason, correct }
  */
-export function resolveAccusation(round, accused) {
+export function resolveAccusation(round, accused, { blockUsed = false } = {}) {
+  if (round.protectedId && !blockUsed && accused.includes(round.protectedId)) {
+    return { type: 'blocked', reason: 'blocked', protectedId: round.protectedId };
+  }
   const imps = new Set(round.imposters);
   const jester = Object.keys(round.roles).find((id) => round.roles[id] === 'jester');
   if (jester && accused.includes(jester)) {
@@ -311,8 +391,8 @@ export function scoreRound(round, outcome) {
   const pts = {};
   for (const [id, role] of Object.entries(round.roles)) {
     let p = 0;
-    if (outcome.type === 'crew' && (role === 'crew' || role === 'detective')) p = 1;
-    if (outcome.type === 'imposters' && (role === 'imposter' || role === 'accomplice')) p = 2;
+    if (outcome.type === 'crew' && CREW_TEAM.has(role)) p = 1;
+    if (outcome.type === 'imposters' && IMP_TEAM.has(role)) p = 2;
     if (outcome.type === 'jester' && role === 'jester') p = 3;
     pts[id] = p;
   }

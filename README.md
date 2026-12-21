@@ -1,8 +1,16 @@
 # 🕵️ Sus Sleuth: Find the Imposter
 
-A detective-themed party game for 3–20 players. Everyone gets a secret word except the **imposter(s)**, who have to bluff their way through. Play on **one phone** (pass and play) or on **everyone's own phone** (online rooms).
+A detective-themed party game for 3–20 players. Everyone gets a secret word except the **imposter(s)**, who have to bluff their way through. Play on **one phone** (pass and play), or on **everyone's own phone**, either online or **completely offline**.
 
-It's an installable web app (PWA): open it in a browser and choose **Add to Home Screen** to get an app icon, full-screen play, and offline support for pass and play.
+It's an installable web app (PWA): open it in a browser and choose **Add to Home Screen** to get an app icon and full-screen play.
+
+## Playing offline
+After each phone has opened the app **once with internet** (ideally added to the home screen), it works in airplane mode:
+- **Pass & play** works fully offline.
+- **Offline multi-phone:** the host's phone creates a **game code** (shown as text and as a QR). Each player types the code (or scans the QR) and taps their name. Every phone works out the *same* secret round from the code, so nothing is sent anywhere. For each new case the host reads out a short **round code**. Voting and results happen on the host's phone. Anti-streak still applies.
+- **Online rooms** need internet (live voting on every phone).
+
+A checksum catches typos, and a word-bank fingerprint warns if phones are on different app versions.
 
 ## How to play
 1. Choose a **game mode**.
@@ -16,11 +24,22 @@ It's an installable web app (PWA): open it in a browser and choose **Add to Home
 ## Modes
 | Mode | What's different |
 |---|---|
-| 🕵️ Classic | The standard game. Imposters get no word. |
-| 🎭 Party | Extra roles: **Jester** (wins if accused), **Detective** (gets a lead), **Accomplice** (knows the imposter and wins with them). |
-| 🎩 Undercover | Imposters get a *similar* word and aren't told they're the imposter. |
+| 🕵️ Classic | The standard game. Imposters get no word. Optionally switch on any **extra roles** (below). |
+| 🎩 Undercover | Nobody is told who the imposter is, not even the imposter. Their word is *close* to the real one (e.g. Waffles vs Pancakes), so spot the clue that's slightly off. |
 | ❓ Mystery | The imposter count is secret, from 0 up to the max you choose. |
 | ⏱️ Blitz | Forced 90-second timer. |
+
+## Extra roles (Classic)
+Switch each one on or off in setup:
+| Role | Team | What it does |
+|---|---|---|
+| 🃏 Jester | Solo | Knows the word, wants to be accused. Wins alone if voted out. |
+| 🔍 Detective | Crew | Told that one of two names is an imposter. |
+| 👁️ Witness | Crew | Knows one player who is definitely not an imposter. |
+| 🛡️ Bodyguard | Crew | Secretly protects one player. The first accusation against them is blocked. |
+| 👯 Twins | Crew | Two crew members who know each other are innocent. |
+| 🐀 Mole | Imposters | Knows the word and plays for the imposters. The imposters know the Mole; the Mole doesn't know them. |
+| 🤝 Accomplice | Imposters | Knows the word and who the imposters are, but they don't know the Accomplice. |
 
 ## Options
 - Number of imposters
@@ -39,6 +58,8 @@ public/                 static app (served by Workers Static Assets)
   js/online.js          WebSocket client
   js/shared/game.js     game rules (shared with the server)
   js/shared/words.js    word bank: "Word|Hint|Undercover word"
+  js/shared/offline-code.js  offline multi-phone game/round codes
+  js/vendor/qrcode.js   QR generator (MIT, Kazuhiko Arase)
 src/worker.js           Worker: routes /api/* and serves the app
 src/room.js             Durable Object: one per online room (WebSockets)
 wrangler.toml           Cloudflare config

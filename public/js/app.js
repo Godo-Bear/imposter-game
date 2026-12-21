@@ -1,10 +1,15 @@
 import {
-  APP_NAME, MODES, MODE_MAP, ROLES, MIN_PLAYERS, MAX_PLAYERS,
+  APP_NAME, MODES, MODE_MAP, ROLES, EXTRA_ROLES, MIN_PLAYERS, MAX_PLAYERS, extraRoleCount,
   normalizeSettings, validate, maxImposters, createRound, cardFor, resolveAccusation,
   finalOutcomeAfterGuess, outcomeText, scoreRound, updateStreaks, pushRecent, checkGuess, streakKey,
 } from './shared/game.js';
 import { CATEGORIES } from './shared/words.js';
 import { OnlineClient, createRoom, roomStatus, loadSession, clearSession } from './online.js';
+import {
+  encodeSetup, decodeSetup, formatSetupCode, encodeRound, decodeRound, offlinePlayers, offlineRound,
+  chooseSeed, joinUrl, parseJoinHash, cleanCode,
+} from './shared/offline-code.js';
+import qrcode from './vendor/qrcode.js';
 
 // ---------------------------------------------------------------- storage
 const store = {
@@ -234,7 +239,7 @@ function settingsHTML(st, n, editable) {
   const roleRow = (key, icon, name, desc) => `<div class="toggle-row"><div class="txt"><b>${icon} ${name}</b><small>${desc}</small></div>${sw(st.roles[key], 'toggleRole', key)}</div>`;
 
   let html = `<div class="${editable ? '' : 'readonly'}">`;
-  html += `<div class="panel"><div class="section-title"><h3>${mode === 'mystery' ? 'Max imposters' : 'Imposters'}</h3><span class="muted">max ${maxI} for ${n} players</span></div>
+  html += `<div class="panel"><div class="section-title"><h3>${mode === 'mystery' ? 'Max imposters' : 'Imposters'}</h3><span class="muted">max ${maxI}${n >= MIN_PLAYERS ? ` for ${n} players` : ''}</span></div>
     <div class="stepper">
       <button data-act="impDelta" data-arg="-1" ${st.imposters <= 1 ? 'disabled' : ''}>−</button>
       <div class="val">${st.imposters}</div>
@@ -242,11 +247,11 @@ function settingsHTML(st, n, editable) {
       <div class="muted small" style="flex:1">${mode === 'mystery' ? 'The real number is random, from 0 up to this.' : mode === 'undercover' ? "They won't know they're undercover." : 'Imposters get no word.'}</div>
     </div></div>`;
 
-  if (mode === 'party') {
-    html += `<div class="panel"><div class="section-title"><h3>Special roles</h3></div>
-      ${roleRow('jester', '🃏', 'Jester', 'Knows the word but wins alone if the group accuses them.')}
-      ${roleRow('detective', '🔍', 'Detective', 'Gets a lead: one of two names is an imposter.')}
-      ${roleRow('accomplice', '🤝', 'Accomplice', 'Knows the word AND who the imposter is. Wins with them.')}
+  if (mode === 'classic') {
+    const extras = extraRoleCount(st);
+    html += `<div class="panel"><div class="section-title"><h3>Extra roles</h3><span class="muted">${extras ? `${extras} player${extras > 1 ? 's' : ''} get a role` : 'all off'}</span></div>
+      <p class="help">Switch on any secret roles you want in the game. Each one is dealt to a crew member.</p>
+      ${EXTRA_ROLES.map((r) => roleRow(r.id, r.icon, `${r.name} <span class="team team-${r.team.toLowerCase()}">${r.team}</span>`, r.desc)).join('')}
     </div>`;
   }
 
@@ -383,7 +388,7 @@ function resultsHTML({ outcome, round, players, accused, points, guess, scoreRow
       <div style="display:flex;flex-direction:column;gap:8px">${rows}</div></div>
     <div class="panel"><div class="section-title"><h3>Leaderboard</h3></div>
       <div class="scoreboard">${scoreRows.map((r, i) => `<div class="score-row"><span class="rank">${i + 1}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score}</span></div>`).join('')}</div>
-      <p class="help" style="margin:10px 0 0">Crew win +1 · Imposters/accomplice win +2 · Jester win +3</p>
+      <p class="help" style="margin:10px 0 0">Crew side win +1 · Imposter side (incl. Mole &amp; Accomplice) +2 · Jester +3</p>
     </div>
     <div class="sticky-bottom">${footer}</div>`;
 }
@@ -401,11 +406,13 @@ const SCREENS = {
       </div>
       <div class="home-actions">
         ${sess ? `<button class="home-card primary" data-act="rejoin"><div class="emoji">🔁</div><div><b>Rejoin room ${esc(sess.code)}</b><small>Continue as ${esc(sess.name)}</small></div><span class="chev">›</span></button>` : ''}
+        ${S.guest ? `<button class="home-card primary" data-act="go" data-arg="off-guest"><div class="emoji">📴</div><div><b>Back to offline game</b><small>Case ${S.guest.roundNo} · ${S.guest.n} players</small></div><span class="chev">›</span></button>` : ''}
         <button class="home-card primary" data-act="playLocal"><div class="emoji">📱</div><div><b>Pass &amp; play</b><small>One phone, passed around the table</small></div><span class="chev">›</span></button>
-        <button class="home-card" data-act="playOnline"><div class="emoji">📡</div><div><b>Multiple phones</b><small>Everyone uses their own phone</small></div><span class="chev">›</span></button>
+        <button class="home-card" data-act="go" data-arg="multi"><div class="emoji">📡</div><div><b>Multiple phones</b><small>Everyone uses their own phone, online or offline</small></div><span class="chev">›</span></button>
         <button class="home-card" data-act="go" data-arg="howto"><div class="emoji">📜</div><div><b>How to play</b><small>Rules, modes &amp; roles</small></div><span class="chev">›</span></button>
         ${canInstall ? `<button class="home-card" data-act="install"><div class="emoji">📲</div><div><b>Add to home screen</b><small>Install it like an app, works offline</small></div><span class="chev">›</span></button>` : ''}
       </div>
+      ${navigator.onLine ? '' : '<p class="center small gold" style="margin:0">📴 You\'re offline. Pass &amp; play and offline multi-phone games still work.</p>'}
       <p class="center muted small" style="margin-top:auto">3–${MAX_PLAYERS} players · ${CATEGORIES.length} topics · ${CATEGORIES.reduce((s, c) => s + c.words.length, 0)} words</p>`;
   },
 
@@ -424,10 +431,13 @@ const SCREENS = {
         </ol>
       </div>
       <div class="panel howto"><h3>Modes</h3><ul>${MODES.map((m) => `<li><b>${m.icon} ${m.name}</b>: ${m.desc}</li>`).join('')}</ul></div>
-      <div class="panel howto"><h3>Party roles</h3><ul>
-        <li><b>🃏 Jester</b>: knows the word, but wants to be accused. If the group votes for them, the Jester wins alone.</li>
-        <li><b>🔍 Detective</b>: knows the word and gets a lead: one of two names is an imposter.</li>
-        <li><b>🤝 Accomplice</b>: knows the word and who the imposters are. The imposters don't know them. Wins if the imposters do.</li>
+      <div class="panel howto"><h3>🎩 Undercover, explained</h3>
+        <p style="margin:0 0 8px">Nobody is told they're the imposter. Everyone gets a word, but the imposter's word is <b>close to the real one</b>, not the same.</p>
+        <p style="margin:0 0 8px">Example: the crew all get <b>Pancakes</b>, and the imposter gets <b>Waffles</b>. They'll give clues like “syrup” and “breakfast” and fit right in… until someone says “flip” and the imposter says “squares”.</p>
+        <p style="margin:0">Listen for the clue that's <i>slightly off</i>. And if everyone else's clues sound odd to you, <b>you</b> might be the undercover one!</p>
+      </div>
+      <div class="panel howto"><h3>Extra roles (Classic)</h3><p style="margin:0 0 8px">Pick any of these in Classic setup:</p><ul>
+        ${EXTRA_ROLES.map((r) => `<li><b>${r.icon} ${r.name}</b> (${r.team}): ${r.desc}</li>`).join('')}
       </ul></div>
       <div class="panel howto"><h3>Fair play</h3><ul>
         <li>Nobody gets stuck being the imposter: after being picked twice in a row, your chance of a third time is very low.</li>
@@ -439,8 +449,8 @@ const SCREENS = {
   },
 
   mode() {
-    const sel = S.flow === 'local' ? S.settings.mode : S.pendingMode || S.settings.mode;
-    return `${topbar('Choose a mode', { back: S.flow === 'local' ? 'home' : 'backOnlineMenu' })}
+    const sel = S.flow !== 'online' ? S.settings.mode : S.pendingMode || S.settings.mode;
+    return `${topbar('Choose a mode', { back: S.flow === 'local' ? 'home' : S.flow === 'offline' ? 'go:multi' : 'backOnlineMenu' })}
       <p class="center muted" style="margin:0">Tap a mode to open a new case.</p>
       ${modeList(sel, 'pickMode')}`;
   },
@@ -459,7 +469,9 @@ const SCREENS = {
         <button class="mini-btn" data-act="moveName" data-arg="${i}" data-dir="1" ${i === names.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
         <button class="mini-btn del" data-act="delName" data-arg="${i}" aria-label="Remove">✕</button>
       </div>`).join('');
-    return `${topbar('New case', { back: 'go:mode' })}
+    const offline = S.flow === 'offline';
+    return `${topbar(offline ? 'Offline game' : 'New case', { back: 'go:mode' })}
+      ${offline ? '<p class="center muted small" style="margin:0">📴 No internet needed. You\'ll get a code that every phone types in.</p>' : ''}
       <button class="mode-pill" data-act="go" data-arg="mode"><span style="font-size:24px">${m.icon}</span><b>${m.name} mode</b><span class="gold small">Change</span></button>
       <div class="panel">
         <div class="section-title"><h3>Suspects</h3><span class="muted" data-filled="${filled.length}">${filled.length} player${filled.length === 1 ? '' : 's'}</span></div>
@@ -471,7 +483,7 @@ const SCREENS = {
       ${settingsHTML(st, filled.length, true)}
       <div class="sticky-bottom">
         <div class="err" id="setupErr">${err ? esc(err) : ''}</div>
-        <button class="btn btn-gold" data-act="startLocal" ${err ? 'disabled' : ''}>🗂️ Open the case</button>
+        <button class="btn btn-gold" data-act="startLocal" ${err ? 'disabled' : ''}>${offline ? '🔑 Create game code' : '🗂️ Open the case'}</button>
       </div>`;
   },
 
@@ -496,9 +508,8 @@ const SCREENS = {
     const g = S.game;
     const starter = g.players.find((p) => p.id === g.round.starter);
     return `${topbar(`Round ${g.roundNo}`, { back: 'quit' })}
-      <div class="center"><div class="kicker">The investigation begins</div></div>
-      ${seatingTable(g.players, g.round.starter, `🎙️<br>${esc(starter.name)}<br>goes first<br>↻`)}
-      <p class="center" style="margin:0"><b class="gold">${esc(starter.name)}</b> starts, then go <b>clockwise</b>.</p>
+      ${g.blockUsed ? shieldNote(g.players.find((p) => p.id === g.round.protectedId)) : starterBanner(starter.name)}
+      ${seatingTable(g.players, g.round.starter, '↻<br>clockwise')}
       ${timerHTML(g.endsAt, g.round.timer)}
       <div class="panel">${TIPS}</div>
       <button class="btn btn-ghost" data-act="peek">👁️ Forgot your word? Check your card</button>
@@ -523,6 +534,19 @@ const SCREENS = {
       <div class="sticky-bottom">
         <button class="btn btn-red" data-act="accuseLocal" ${ok ? '' : 'disabled'}>⚖️ ${label}</button>
       </div>`;
+  },
+
+  blocked() {
+    const g = S.game;
+    const who = g.players.find((p) => p.id === g.round.protectedId);
+    return `${topbar('Objection!')}
+      <div class="verdict" style="margin:auto 0">
+        <div class="verdict-stamp jest">BLOCKED</div>
+        <div style="font-size:64px">🛡️</div>
+        <h1>The Bodyguard steps in!</h1>
+        <p class="muted" style="margin:0">${esc(who ? who.name : 'That player')} was under protection, so this accusation fails.<br>Keep investigating and vote again. The shield only works once.</p>
+      </div>
+      <div class="sticky-bottom"><button class="btn btn-gold" data-act="go" data-arg="discuss">🔎 Back to the investigation</button></div>`;
   },
 
   verdict() {
@@ -573,16 +597,91 @@ const SCREENS = {
       guess: g.guess,
       scoreRows,
       canOverride: 'overrideLocal',
-      footer: `<button class="btn btn-gold" data-act="startLocal">🔁 Next case (same players)</button>
+      footer: `<button class="btn btn-gold" data-act="startLocal">${g.offline ? '🔁 Next case (new round code)' : '🔁 Next case (same players)'}</button>
         <div class="btn-row"><button class="btn btn-ghost" data-act="go" data-arg="setup">⚙️ Edit setup</button><button class="btn btn-ghost" data-act="home">🏠 Home</button></div>
         <button class="btn-link small" data-act="resetScores">Reset leaderboard</button>`,
     })}`;
   },
 
+  // ------------------------------------------------ multi-phone chooser
+  multi() {
+    return `${topbar('Multiple phones', { back: 'home' })}
+      <p class="center muted" style="margin:0">Everyone plays on their own phone.</p>
+      <div class="home-actions" style="margin-top:4px">
+        <button class="home-card primary" data-act="playOnline"><div class="emoji">📡</div><div><b>Online room</b><small>Join with a room code. Live voting on every phone. Needs internet.</small></div><span class="chev">›</span></button>
+        <button class="home-card primary" data-act="hostOffline"><div class="emoji">📴</div><div><b>Host offline game</b><small>No internet needed. Your phone makes a code everyone types in.</small></div><span class="chev">›</span></button>
+        <button class="home-card" data-act="go" data-arg="off-join"><div class="emoji">🔑</div><div><b>Join offline game</b><small>Type the code from the host's phone</small></div><span class="chev">›</span></button>
+      </div>
+      <div class="panel howto"><h3>How offline works</h3>
+        <p style="margin:0">Every phone works out the same secret round from the host's code, with nothing sent over the internet. Each phone only needs to have opened Sus Sleuth once with a connection (adding it to your home screen is best). After that it works in airplane mode.</p>
+      </div>`;
+  },
+
+  'off-host'() {
+    const g = S.game;
+    const url = joinUrl(location.origin, g.code, g.players.map((p) => p.name));
+    const me = g.mySeat && g.players.find((p) => p.id === g.mySeat);
+    const card = me ? cardFor(g.round, me.id, (id) => g.players.find((x) => x.id === id).name) : null;
+    return `${topbar(`Case ${g.roundNo}: game code`, { back: 'quit' })}
+      <div class="room-code">
+        <div class="lbl">SCAN OR TYPE THIS CODE</div>
+        <div class="qr-wrap">${qrSVG(url)}</div>
+        <div class="code code-long">${esc(formatSetupCode(g.code))}</div>
+        ${g.roundNo > 1 ? `<div class="small" style="margin-top:8px">Already joined? Round code: <b class="typed" style="font-size:22px;letter-spacing:3px">${esc(encodeRound(g.code, g.seed))}</b></div>` : ''}
+      </div>
+      <p class="help center" style="margin:0">Each player: scan the QR with their camera, or open Sus Sleuth → Multiple phones → <b>Join offline game</b> and type the code. Then tap their own name.</p>
+      <div class="panel">
+        <div class="section-title"><h3>Your card</h3>${me ? `<button class="btn-link small" data-act="offHostSeat" data-arg="">Not ${esc(me.name)}?</button>` : ''}</div>
+        ${me ? `<div class="reveal">${cardStage(card, me.name, '', g.roundNo)}${HOLD_BTN}</div>`
+          : `<p class="help">Which one are you? (Skip if the host isn't playing.)</p>
+             <div class="chips">${g.players.map((p) => `<button class="chip" data-act="offHostSeat" data-arg="${p.id}">${esc(p.name)}</button>`).join('')}</div>`}
+      </div>
+      <div class="sticky-bottom">
+        <button class="btn btn-gold" data-act="offStart">🔎 Everyone has their card: start</button>
+      </div>`;
+  },
+
+  'off-join'() {
+    return `${topbar('Join offline game', { back: 'go:multi' })}
+      <p class="center muted" style="margin:0">Type the code shown on the host's phone.</p>
+      <input id="offcode" class="code-input code-long" placeholder="XXXX-XXXX-XXXXXX" maxlength="18" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <button class="btn btn-gold" data-act="offJoin">Join →</button>
+      <p class="help center">Tip: scanning the host's QR code with your camera also fills in everyone's names.</p>`;
+  },
+
+  'off-guest'() {
+    const G = S.guest;
+    const players = offlinePlayers(G.n, G.names);
+    const me = G.seat && players.find((p) => p.id === G.seat);
+    let body;
+    if (!me) {
+      body = `<div class="center"><div class="kicker">Case ${G.roundNo}</div>
+          <h1 class="typed" style="font-weight:400;font-size:28px;margin-top:6px">Which one are you?</h1>
+          <p class="muted small">${G.names ? 'Tap your name.' : 'Tap your seat number, counting clockwise from the host\'s first player.'}</p></div>
+        <div class="chips" style="justify-content:center">${players.map((p) => `<button class="chip" data-act="offSeat" data-arg="${p.id}" style="font-size:17px;padding:12px 16px">${esc(p.name)}</button>`).join('')}</div>`;
+    } else {
+      const card = cardFor(G.round, me.id, (id) => players.find((x) => x.id === id).name);
+      body = `<div class="reveal">
+          <div class="pass-to"><div class="kicker">Case ${G.roundNo} · Agent</div><div class="who">${esc(me.name)}</div>
+            <button class="btn-link small" data-act="offSeat" data-arg="">Not you?</button></div>
+          ${cardStage(card, me.name, '', G.roundNo)}
+          ${HOLD_BTN}
+        </div>`;
+    }
+    return `${topbar('Offline game', { back: 'offLeave' })}
+      ${body}
+      <div class="panel">
+        <div class="section-title"><h3>Next case</h3></div>
+        <p class="help">When the host starts a new case, type the round code from their phone.</p>
+        <div class="btn-row"><input id="roundcode" class="text-input typed" style="text-transform:uppercase;letter-spacing:4px;text-align:center" placeholder="ROUND" maxlength="5" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+        <button class="btn btn-ghost" style="flex:none;width:auto;min-height:56px" data-act="offNextRound">Go</button></div>
+      </div>`;
+  },
+
   // ------------------------------------------------ online
   'online-menu'() {
     const sess = loadSession();
-    return `${topbar('Multiple phones', { back: 'home' })}
+    return `${topbar('Online room', { back: 'go:multi' })}
       <p class="center muted" style="margin:0">Everyone opens this app on their own phone and joins with a room code.</p>
       <div class="panel">
         <div class="section-title"><h3>Your name</h3></div>
@@ -671,9 +770,8 @@ const SCREENS = {
     const starter = st.players.find((p) => p.id === st.round.starter) || { name: '?' };
     const hostP = st.players.find((p) => p.id === st.hostId);
     return `${topbar(`Round ${st.roundNo}`, { back: 'oLeave', right: statusPill() })}
-      <div class="center"><div class="kicker">The investigation begins</div></div>
-      ${seatingTable(inRound, st.round.starter, `🎙️<br>${esc(starter.name)}<br>goes first<br>↻`)}
-      <p class="center" style="margin:0"><b class="gold">${esc(starter.name)}</b> starts, then go <b>clockwise</b>.</p>
+      ${st.blocked ? shieldNote(st.players.find((p) => p.id === st.blocked)) : starterBanner(starter.name, starter.id === st.you)}
+      ${seatingTable(inRound, st.round.starter, '↻<br>clockwise')}
       ${timerHTML(st.endsAt, st.round.timer, st.skew)}
       <div class="panel">${TIPS}</div>
       ${st.card ? '<button class="btn btn-ghost" data-act="peekSelf">👁️ Check my card again</button>' : ''}
@@ -752,6 +850,24 @@ const SCREENS = {
   },
 };
 
+function starterBanner(name, isYou = false) {
+  return `<div class="starter-banner">
+    <div class="kicker">The investigation begins</div>
+    <div class="starter-mic">🎙️</div>
+    <div class="starter-name">${isYou ? 'You go first!' : `${esc(name)} goes first`}</div>
+    <div class="starter-sub">Say your word, then pass it on <b>clockwise ↻</b> around the table</div>
+  </div>`;
+}
+
+function shieldNote(p) {
+  return `<div class="starter-banner">
+    <div class="kicker">Objection!</div>
+    <div class="starter-mic">🛡️</div>
+    <div class="starter-name" style="font-size:26px">Accusation blocked</div>
+    <div class="starter-sub">The Bodyguard protected <b>${esc(p ? p.name : '?')}</b>. Keep talking, then vote again. The shield is used up.</div>
+  </div>`;
+}
+
 function spectator(msg) {
   return `${topbar('Spectating', { back: 'oLeave', right: statusPill() })}<div class="waiting" style="margin:auto"><div style="font-size:48px">🍿</div><div>${esc(msg)}</div></div>`;
 }
@@ -777,6 +893,35 @@ function topVoted(st) {
     return ids.filter((id) => tally[id] > voters / 2);
   }
   return ids.slice(0, need);
+}
+
+function qrSVG(text) {
+  const q = qrcode(0, 'M');
+  q.addData(text);
+  q.make();
+  const n = q.getModuleCount();
+  let d = '';
+  for (let r = 0; r < n; r++) for (let c = 0; c < n; c++) if (q.isDark(r, c)) d += `M${c} ${r}h1v1h-1z`;
+  return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges" role="img" aria-label="QR code to join"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#111"/></svg>`;
+}
+
+function joinOffline(code, names) {
+  const d = decodeSetup(code);
+  const sameGame = S.guest && S.guest.code === d.code;
+  S.guest = {
+    code: d.code, settings: d.settings, n: d.n, seed: d.seed,
+    names: names && names.length === d.n ? names : (S.guest && S.guest.n === d.n ? S.guest.names : null),
+    seat: sameGame ? S.guest.seat : null,
+    roundNo: sameGame ? S.guest.roundNo : 1,
+  };
+  S.guest.round = offlineRound(offlinePlayers(d.n, S.guest.names), d.settings, d.seed);
+  store.set('guest', { code: S.guest.code, names: S.guest.names, seat: S.guest.seat, seed: S.guest.seed, roundNo: S.guest.roundNo });
+  go('off-guest');
+}
+
+function saveGuest() {
+  const G = S.guest;
+  store.set('guest', { code: G.code, names: G.names, seat: G.seat, seed: G.seed, roundNo: G.roundNo });
 }
 
 // ---------------------------------------------------------------- modals
@@ -835,7 +980,11 @@ function startLocal() {
   if (S.screen === 'setup') { const e = setupError(); if (e) { toast(e); return; } }
   const names = S.names.map((n) => n.trim()).filter(Boolean);
   const players = names.map((name, i) => ({ id: 'p' + i, name }));
-  const round = createRound(players, S.settings, { streaks: S.streaks, recent: S.recent });
+  const offline = S.flow === 'offline';
+  let round;
+  let seed = null;
+  if (offline) ({ seed, round } = chooseSeed(players, S.settings, S.streaks, S.recent));
+  else round = createRound(players, S.settings, { streaks: S.streaks, recent: S.recent });
   S.streaks = updateStreaks(S.streaks, players, round);
   S.recent = pushRecent(S.recent, round.word);
   store.set('streaks', S.streaks);
@@ -844,9 +993,17 @@ function startLocal() {
   S.game = {
     players, round, idx: 0, seen: false, sel: [], accused: [], outcome: null, guess: null, points: null, endsAt: null,
     roundNo: (S.game ? S.game.roundNo : 0) + 1,
+    offline,
+    seed,
+    code: offline ? encodeSetup(S.settings, players.length, seed) : null,
+    mySeat: null,
   };
+  if (offline) {
+    const mine = players.find((p) => streakKey(p.name) === streakKey(S.myName));
+    S.game.mySeat = mine ? mine.id : null;
+  }
   keepAwake();
-  go('reveal');
+  go(offline ? 'off-host' : 'reveal');
 }
 
 function finishLocal(outcome) {
@@ -943,7 +1100,10 @@ const A = {
   closeModal() { S.modal = null; render(); },
 
   playLocal() { S.flow = 'local'; go('mode'); },
-  playOnline() { go('online-menu'); },
+  playOnline() {
+    if (!navigator.onLine) toast("📴 You look offline. Online rooms need internet, so try an offline game.");
+    go('online-menu');
+  },
   backOnlineMenu() { go('online-menu'); },
   async install() {
     if (S.installEvt) {
@@ -956,7 +1116,7 @@ const A = {
 
   pickMode(el) {
     const mode = el.dataset.arg;
-    if (S.flow === 'local') {
+    if (S.flow !== 'online') {
       S.settings = normalizeSettings({ ...S.settings, mode });
       saveSettings();
       go('setup');
@@ -1039,9 +1199,15 @@ const A = {
   },
   accuseLocal() {
     const g = S.game;
-    g.accused = g.sel.slice();
-    const res = resolveAccusation(g.round, g.accused);
+    const res = resolveAccusation(g.round, g.sel, { blockUsed: g.blockUsed });
     vibrate([60, 40, 120]);
+    if (res.type === 'blocked') {
+      g.blockUsed = true;
+      g.sel = [];
+      go('blocked');
+      return;
+    }
+    g.accused = g.sel.slice();
     if (res.type === 'guess') go('verdict');
     else finishLocal(res);
   },
@@ -1069,6 +1235,56 @@ const A = {
     S.scores = {};
     store.set('scores', S.scores);
     render();
+  },
+
+  // offline multi-phone
+  hostOffline() {
+    S.flow = 'offline';
+    go('mode');
+  },
+  offHostSeat(el) {
+    S.game.mySeat = el.dataset.arg || null;
+    const me = S.game.players.find((p) => p.id === S.game.mySeat);
+    if (me) { S.myName = me.name; store.set('myName', S.myName); }
+    render();
+  },
+  offStart() {
+    const g = S.game;
+    g.endsAt = g.round.timer ? Date.now() + g.round.timer * 1000 : null;
+    go('discuss');
+  },
+  offJoin() {
+    const v = document.getElementById('offcode').value;
+    try { joinOffline(v, null); } catch (e) { toast(e.message); }
+  },
+  offSeat(el) {
+    const id = el.dataset.arg || null;
+    if (!id && !confirm('Pick a different player? Only do this if you tapped the wrong name.')) return;
+    S.guest.seat = id;
+    saveGuest();
+    render();
+  },
+  offNextRound() {
+    const el = document.getElementById('roundcode');
+    try {
+      const seed = decodeRound(S.guest.code, el.value);
+      if (seed === S.guest.seed) { toast("That's the current case's code"); return; }
+      S.guest.seed = seed;
+      S.guest.roundNo += 1;
+      S.guest.round = offlineRound(offlinePlayers(S.guest.n, S.guest.names), S.guest.settings, seed);
+      saveGuest();
+      el.value = '';
+      vibrate(30);
+      toast(`Case ${S.guest.roundNo}: hold to see your new card`);
+      lastScreen = null;
+      render();
+    } catch (e) { toast(e.message); }
+  },
+  offLeave() {
+    if (!confirm('Leave this offline game?')) return;
+    S.guest = null;
+    store.set('guest', null);
+    go('home');
   },
 
   // online
@@ -1219,6 +1435,9 @@ document.addEventListener('input', (e) => {
   } else if (kind === 'myName') {
     S.myName = el.value;
     store.set('myName', S.myName);
+  } else if (el.id === 'offcode' || el.id === 'roundcode') {
+    const raw = cleanCode(el.value);
+    el.value = el.id === 'offcode' && raw.length > 4 ? formatSetupCode(raw).replace(/-+$/, '') : raw;
   } else if (kind === 'joinCode') {
     el.value = el.value.toUpperCase().replace(/[^A-Z]/g, '');
     S.joinCode = el.value;
@@ -1238,6 +1457,10 @@ document.addEventListener('keydown', (e) => {
     (S.screen === 'online' ? A.oGuess : A.submitGuessLocal)();
   } else if (el.id === 'ocode') {
     A.joinOnline();
+  } else if (el.id === 'offcode') {
+    A.offJoin();
+  } else if (el.id === 'roundcode') {
+    A.offNextRound();
   }
 });
 
@@ -1257,8 +1480,29 @@ const LOGO_INNER = `
   <text x="54" y="82" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="22" fill="#f3cd7a">?</text>
   <line x1="68" y1="88" x2="88" y2="108" stroke="url(#lg)" stroke-width="9" stroke-linecap="round"/>`;
 
+// A join link opened while the app is already open in this tab.
+window.addEventListener('hashchange', () => {
+  const join = parseJoinHash(location.hash);
+  if (!join) return;
+  history.replaceState(null, '', '/');
+  try { joinOffline(join.code, join.names); } catch (e) { toast(e.message); }
+});
+
 // ---------------------------------------------------------------- boot
 (function boot() {
+  const join = parseJoinHash(location.hash);
+  if (join) {
+    history.replaceState(null, '', '/');
+    try { joinOffline(join.code, join.names); return; } catch (e) { setTimeout(() => toast(e.message), 300); }
+  }
+  const saved = store.get('guest', null);
+  if (saved && saved.code) {
+    try {
+      const d = decodeSetup(saved.code);
+      S.guest = { code: d.code, settings: d.settings, n: d.n, seed: saved.seed ?? d.seed, names: saved.names, seat: saved.seat, roundNo: saved.roundNo || 1 };
+      S.guest.round = offlineRound(offlinePlayers(d.n, S.guest.names), d.settings, S.guest.seed);
+    } catch { store.set('guest', null); }
+  }
   const params = new URLSearchParams(location.search);
   const room = (params.get('room') || '').toUpperCase();
   if (/^[A-Z]{4}$/.test(room)) {
@@ -1267,7 +1511,7 @@ const LOGO_INNER = `
     else { S.joinCode = room; S.screen = 'online-menu'; }
   }
   if (S.screen !== 'online') render();
-  if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  if ('serviceWorker' in navigator && window.isSecureContext) {
     navigator.serviceWorker.register('/sw.js').catch(() => {});
   }
 })();
