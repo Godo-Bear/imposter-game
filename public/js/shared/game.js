@@ -6,20 +6,20 @@ export const APP_NAME = 'Sus Sleuth';
 
 export const MODES = [
   {
-    id: 'classic', name: 'Classic', icon: '🕵️', tag: 'The original, with optional extra roles',
-    desc: 'Everyone gets the secret word except the imposter(s). Switch on extra roles like the Jester, Mole or Bodyguard for more chaos.',
+    id: 'classic', name: 'Classic', icon: '🕵️', tag: "Find who doesn't know the word",
+    desc: 'Everyone gets the secret word except the imposter. Add extra roles if you like.',
   },
   {
-    id: 'undercover', name: 'Undercover', icon: '🎩', tag: 'Everyone gets a word, but one is different',
-    desc: "Nobody knows who the imposter is, not even the imposter. Their word is close to the real one (e.g. Waffles vs Pancakes), so spot the clue that's slightly off.",
+    id: 'undercover', name: 'Undercover', icon: '🎩', tag: 'One word is slightly different',
+    desc: 'Nobody knows who has it, not even them. E.g. Pancakes vs Waffles.',
   },
   {
-    id: 'mystery', name: 'Mystery', icon: '❓', tag: 'How many? Nobody knows',
-    desc: 'The number of imposters is a secret. It could be several… or none at all. Accuse carefully.',
+    id: 'mystery', name: 'Mystery', icon: '❓', tag: 'Unknown number of imposters',
+    desc: 'Could be several. Could be none.',
   },
   {
-    id: 'blitz', name: 'Blitz', icon: '⏱️', tag: '90 seconds. No mercy.',
-    desc: 'A forced 90-second timer. One quick clue each, then make your accusation before the clock runs out.',
+    id: 'blitz', name: 'Blitz', icon: '⏱️', tag: '90 seconds on the clock',
+    desc: 'One quick clue each, then vote before time runs out.',
   },
 ];
 export const MODE_MAP = Object.fromEntries(MODES.map((m) => [m.id, m]));
@@ -38,13 +38,13 @@ export const ROLES = {
 
 // Optional extra roles (Classic mode). Order matters for offline codes.
 export const EXTRA_ROLES = [
-  { id: 'jester', icon: '🃏', name: 'Jester', team: 'Solo', desc: 'Knows the word but wants to be accused. If the group votes for them, they win alone.' },
-  { id: 'detective', icon: '🔍', name: 'Detective', team: 'Crew', desc: 'Gets a lead: one of two names is an imposter.' },
-  { id: 'witness', icon: '👁️', name: 'Witness', team: 'Crew', desc: 'Saw one player at the scene who is definitely not an imposter.' },
-  { id: 'bodyguard', icon: '🛡️', name: 'Bodyguard', team: 'Crew', desc: 'Secretly protects one player. The first time that player is accused, the accusation is blocked.' },
-  { id: 'twins', icon: '👯', name: 'Twins', team: 'Crew', desc: 'Two crew members who know each other are innocent. Takes 2 players.' },
-  { id: 'mole', icon: '🐀', name: 'Mole', team: 'Imposters', desc: "Knows the word but plays for the imposters. The imposters know who the Mole is; the Mole doesn't know them." },
-  { id: 'accomplice', icon: '🤝', name: 'Accomplice', team: 'Imposters', desc: "Knows the word AND who the imposters are, but they don't know the Accomplice." },
+  { id: 'jester', short: 'Wants to be voted out. Wins alone if accused.', icon: '🃏', name: 'Jester', team: 'Solo', desc: 'Knows the word but wants to be accused. If the group votes for them, they win alone.' },
+  { id: 'detective', short: 'Told that one of two players is an imposter.', icon: '🔍', name: 'Detective', team: 'Crew', desc: 'Gets a lead: one of two names is an imposter.' },
+  { id: 'witness', short: 'Knows one player who is definitely innocent.', icon: '👁️', name: 'Witness', team: 'Crew', desc: 'Saw one player at the scene who is definitely not an imposter.' },
+  { id: 'bodyguard', short: 'Secretly shields one player from the first accusation.', icon: '🛡️', name: 'Bodyguard', team: 'Crew', desc: 'Secretly protects one player. The first time that player is accused, the accusation is blocked.' },
+  { id: 'twins', short: 'Two crew who know each other are innocent.', icon: '👯', name: 'Twins', team: 'Crew', desc: 'Two crew members who know each other are innocent. Takes 2 players.' },
+  { id: 'mole', short: 'Knows the word but secretly helps the imposters.', icon: '🐀', name: 'Mole', team: 'Imposters', desc: "Knows the word but plays for the imposters. The imposters know who the Mole is; the Mole doesn't know them." },
+  { id: 'accomplice', short: 'Knows who the imposters are and helps them.', icon: '🤝', name: 'Accomplice', team: 'Imposters', desc: "Knows the word AND who the imposters are, but they don't know the Accomplice." },
 ];
 const CREW_TEAM = new Set(['crew', 'detective', 'witness', 'bodyguard', 'twin']);
 const IMP_TEAM = new Set(['imposter', 'mole', 'accomplice']);

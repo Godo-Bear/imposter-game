@@ -242,49 +242,65 @@ function settingsHTML(st, n, editable) {
   const mode = st.mode;
   const maxI = maxImposters(Math.max(n, MIN_PLAYERS), mode);
   const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${st[key] === v ? 'on' : ''}" data-act="setSetting" data-key="${key}" data-arg="${v}">${l}</button>`).join('')}</div>`;
-  const sw = (on, act, arg = '') => `<button class="switch ${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}" aria-pressed="${on}"></button>`;
-  const roleRow = (key, icon, name, desc) => `<div class="toggle-row"><div class="txt"><b>${icon} ${name}</b><small>${desc}</small></div>${sw(st.roles[key], 'toggleRole', key)}</div>`;
+  const sw = (on, act, arg = '') => `<button class="switch ${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}" aria-pressed="${on}" aria-label="toggle"></button>`;
+  const row = (title, sub, control) => `<div class="set-row"><div class="txt"><b>${title}</b>${sub ? `<small>${sub}</small>` : ''}</div>${control}</div>`;
 
-  let html = `<div class="${editable ? '' : 'readonly'}">`;
-  html += `<div class="panel"><div class="section-title"><h3>${mode === 'mystery' ? 'Max imposters' : 'Imposters'}</h3><span class="muted">max ${maxI}${n >= MIN_PLAYERS ? ` for ${n} players` : ''}</span></div>
-    <div class="stepper">
-      <button data-act="impDelta" data-arg="-1" ${st.imposters <= 1 ? 'disabled' : ''}>−</button>
+  // Group 1: the imposters
+  let g1 = row(
+    mode === 'mystery' ? 'Max imposters' : 'Imposters',
+    mode === 'mystery' ? 'The real number is random, from 0 up to this' : `Up to ${maxI} for ${Math.max(n, MIN_PLAYERS)} players`,
+    `<div class="stepper sm">
+      <button data-act="impDelta" data-arg="-1" ${st.imposters <= 1 ? 'disabled' : ''} aria-label="Fewer">−</button>
       <div class="val">${st.imposters}</div>
-      <button data-act="impDelta" data-arg="1" ${st.imposters >= maxI ? 'disabled' : ''}>+</button>
-      <div class="muted small" style="flex:1">${mode === 'mystery' ? 'The real number is random, from 0 up to this.' : mode === 'undercover' ? "They won't know they're undercover." : 'Imposters get no word.'}</div>
-    </div></div>`;
+      <button data-act="impDelta" data-arg="1" ${st.imposters >= maxI ? 'disabled' : ''} aria-label="More">+</button>
+    </div>`,
+  );
+  if (mode !== 'undercover') {
+    g1 += `<div class="set-row col"><div class="txt"><b>What the imposter sees</b><small>${st.clue === 'none' ? 'Nothing at all. Hard mode.' : st.clue === 'category' ? 'Just the topic, e.g. “🦁 Animals”.' : 'The topic plus a loose hint word.'}</small></div>
+      ${seg('clue', [['none', 'Nothing'], ['category', 'Topic'], ['hint', 'Topic + hint']])}</div>`;
+    if (st.imposters > 1 || mode === 'mystery') g1 += row('Imposters know each other', '', sw(st.knowEachOther, 'toggleKnow'));
+  }
 
+  let html = `<div class="settings ${editable ? '' : 'readonly'}">`;
+  html += `<section class="group"><h3 class="group-title">🦹 Imposters</h3><div class="panel tight">${g1}</div></section>`;
+
+  // Group 2: extra roles (Classic)
   if (mode === 'classic') {
     const extras = extraRoleCount(st);
-    html += `<div class="panel"><div class="section-title"><h3>Extra roles</h3><span class="muted">${extras ? `${extras} player${extras > 1 ? 's' : ''} get a role` : 'all off'}</span></div>
-      <p class="help">Switch on any secret roles you want in the game. Each one is dealt to a crew member.</p>
-      ${EXTRA_ROLES.map((r) => roleRow(r.id, r.icon, `${r.name} <span class="team team-${r.team.toLowerCase()}">${r.team}</span>`, r.desc)).join('')}
-    </div>`;
+    html += `<section class="group"><h3 class="group-title">🎭 Extra roles <span class="muted">${extras ? `${extras} on` : 'optional'}</span></h3>
+      <div class="role-grid">${EXTRA_ROLES.map((r) => `
+        <button class="role-tile ${st.roles[r.id] ? 'on' : ''}" data-act="toggleRole" data-arg="${r.id}" aria-pressed="${!!st.roles[r.id]}">
+          <span class="rt-top"><span class="rt-icon">${r.icon}</span><span class="team team-${r.team.toLowerCase()}">${r.team}</span></span>
+          <b>${r.name}</b><small>${r.short}</small>
+        </button>`).join('')}</div></section>`;
   }
 
-  if (mode !== 'undercover') {
-    html += `<div class="panel"><div class="section-title"><h3>Imposter clue</h3></div>
-      <p class="help">What the imposter sees at the start.</p>
-      ${seg('clue', [['none', 'Nothing'], ['category', 'Topic'], ['hint', 'Topic + hint']])}
-      <p class="help" style="margin:10px 0 0">${st.clue === 'none' ? 'Hard mode: no idea at all.' : st.clue === 'category' ? 'They see the topic, e.g. “🦁 Animals”.' : 'They see the topic plus a loose hint word that nudges, but never gives it away.'}</p>
-    </div>`;
-    if (st.imposters > 1 || mode === 'mystery') {
-      html += `<div class="panel"><div class="toggle-row"><div class="txt"><b>Imposters know each other</b><small>Show imposters who their partners are.</small></div>${sw(st.knowEachOther, 'toggleKnow')}</div></div>`;
-    }
-  }
+  // Group 3: topics
+  html += `<section class="group"><h3 class="group-title">🗂️ Topics <span class="muted">${st.categories.length} of ${CATEGORIES.length}</span>
+      <span class="group-actions"><button class="btn-link small" data-act="catsAll">All</button><button class="btn-link small" data-act="catsNone">None</button></span></h3>
+    <div class="chips">${CATEGORIES.map((c) => `<button class="chip ${st.categories.includes(c.id) ? 'on' : ''}" data-act="toggleCat" data-arg="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div></section>`;
 
-  html += `<div class="panel"><div class="section-title"><h3>Topics</h3>
-      <span><button class="btn-link small" data-act="catsAll">All</button><button class="btn-link small" data-act="catsNone">None</button></span></div>
-      <p class="help">The secret word is picked from one of these.</p>
-      <div class="chips">${CATEGORIES.map((c) => `<button class="chip ${st.categories.includes(c.id) ? 'on' : ''}" data-act="toggleCat" data-arg="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div>
-    </div>`;
-
-  html += `<div class="panel"><div class="section-title"><h3>Discussion timer</h3></div>
-    ${mode === 'blitz' ? '<p class="help" style="margin:0">⏱️ Blitz mode always uses a 90 second timer.</p>'
-    : seg('timer', [[0, 'Off'], [60, '1m'], [120, '2m'], [180, '3m'], [300, '5m']])}
-  </div>`;
+  // Group 4: timer
+  html += `<section class="group"><h3 class="group-title">⏱️ Discussion timer</h3>
+    ${mode === 'blitz' ? '<div class="panel tight"><p class="help" style="margin:0">Blitz always uses a 90 second timer.</p></div>'
+    : seg('timer', [[0, 'Off'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}</section>`;
   html += '</div>';
   return html;
+}
+
+function rulesSummary(st) {
+  const roles = st.mode === 'classic' ? EXTRA_ROLES.filter((r) => st.roles[r.id]) : [];
+  const timer = st.mode === 'blitz' ? 90 : st.timer;
+  const clue = { none: 'Nothing', category: 'The topic', hint: 'Topic + hint' }[st.clue];
+  const row = (k, v) => `<div class="set-row"><div class="txt"><b>${k}</b></div><span class="sum-val">${v}</span></div>`;
+  return `<section class="group"><h3 class="group-title">📜 Case rules <span class="muted">set by the host</span></h3>
+    <div class="panel tight">
+      ${row(st.mode === 'mystery' ? 'Max imposters' : 'Imposters', st.imposters)}
+      ${st.mode !== 'undercover' ? row('Imposter sees', clue) : ''}
+      ${st.mode === 'classic' ? row('Extra roles', roles.length ? roles.map((r) => `${r.icon} ${r.name}`).join(', ') : 'None') : ''}
+      ${row('Topics', st.categories.map((id) => CATEGORIES.find((c) => c.id === id).icon).join(' ') || 'None')}
+      ${row('Timer', timer ? `${timer / 60 >= 1 && timer % 60 === 0 ? timer / 60 + ' min' : timer + ' s'}` : 'Off')}
+    </div></section>`;
 }
 
 function suspectsGrid(players, selected, { act = 'toggleSuspect', tally = null, roles = null } = {}) {
@@ -317,10 +333,9 @@ function timerHTML(endsAt, total, skew = 0) {
 }
 
 const TIPS = `<ul class="tips">
-  <li><span>🗣️</span><span>Going round the table, everyone says <b>one word</b> linked to the secret word.</span></li>
-  <li><span>🕵️</span><span><b>Crew:</b> be niche enough to prove you know it, vague enough not to help the imposter.</span></li>
-  <li><span>🦹</span><span><b>Imposter:</b> listen closely and blend in. Nobody suspects the confident one.</span></li>
-  <li><span>🔁</span><span>Do as many rounds as you like, then accuse.</span></li>
+  <li><span>🗣️</span><span>Each person says <b>one word</b> linked to the secret word.</span></li>
+  <li><span>🕵️</span><span><b>Crew:</b> be specific enough to prove you know it, but don't give it away.</span></li>
+  <li><span>🦹</span><span><b>Imposter:</b> listen and blend in.</span></li>
 </ul>`;
 
 // timer ticking (updates the DOM without re-rendering)
@@ -366,17 +381,19 @@ function confetti() {
 function resultsHTML({ outcome, round, players, accused, points, guess, scoreRows, canOverride, footer }) {
   const txt = outcomeText(outcome, round);
   const cls = outcome.type === 'crew' ? 'win' : outcome.type === 'jester' ? 'jest' : 'lose';
-  const rows = players.map((p, i) => `
-    <div class="reveal-row" style="animation-delay:${0.08 * i}s">
-      <span class="row-av">${esc(av(p, i))}</span>
-      <span class="nm">${esc(p.name)}${accused && accused.includes(p.id) ? ' 🎯' : ''}</span>
+  const totals = Object.fromEntries(scoreRows.map((r) => [r.name, r.score]));
+  const sorted = players.slice().sort((a, b) => (totals[b.name] || 0) - (totals[a.name] || 0));
+  const rows = sorted.map((p, i) => `
+    <div class="res-row" style="animation-delay:${0.06 * i}s">
+      <span class="row-av">${esc(p.avatar || defaultAvatar(players.indexOf(p)))}</span>
+      <span class="nm">${esc(p.name)}${accused && accused.includes(p.id) ? ' <span title="Accused">🎯</span>' : ''}</span>
       ${roleTag(round.roles[p.id], round.mode)}
-      <span class="pts">${points && points[p.id] ? '+' + points[p.id] : ''}</span>
+      <span class="gain">${points && points[p.id] ? '+' + points[p.id] : ''}</span>
+      <span class="total">${totals[p.name] || 0}</span>
     </div>`).join('');
-  const guessBlock = guess ? `<div class="panel center">
-      <div class="muted small">The imposter guessed</div>
-      <div class="typed" style="font-size:26px;margin:4px 0">“${esc(guess.word || '(said out loud)')}” ${guess.right ? '✅' : '❌'}</div>
-      ${canOverride ? `<button class="btn-link small" data-act="${canOverride}" data-arg="${guess.right ? 0 : 1}">${guess.right ? 'Actually, that was wrong' : 'Close enough, count it as correct'}</button>` : ''}
+  const guessBlock = guess ? `<div class="guess-line">
+      Imposter's guess: <b>“${esc(guess.word || 'said out loud')}”</b> ${guess.right ? '✅' : '❌'}
+      ${canOverride ? `<button class="btn-link small" data-act="${canOverride}" data-arg="${guess.right ? 0 : 1}">${guess.right ? 'Mark as wrong' : 'Count it as correct'}</button>` : ''}
     </div>` : '';
   return `
     <div class="verdict">
@@ -391,12 +408,11 @@ function resultsHTML({ outcome, round, players, accused, points, guess, scoreRow
       ${round.mode === 'undercover' && round.alt ? `<div class="small" style="margin-top:6px">Undercover word: <b>${esc(round.alt)}</b></div>` : ''}
     </div>
     ${guessBlock}
-    <div class="panel"><div class="section-title"><h3>Case file</h3><span class="muted">🎯 = accused</span></div>
-      <div style="display:flex;flex-direction:column;gap:8px">${rows}</div></div>
-    <div class="panel"><div class="section-title"><h3>Leaderboard</h3></div>
-      <div class="scoreboard">${scoreRows.map((r, i) => `<div class="score-row"><span class="rank">${i + 1}</span><span>${esc(r.avatar || '')}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score}</span></div>`).join('')}</div>
-      <p class="help" style="margin:10px 0 0">Crew side win +1 · Imposter side (incl. Mole &amp; Accomplice) +2 · Jester +3</p>
-    </div>
+    <section class="group"><h3 class="group-title">📋 Who was who <span class="muted">🎯 accused</span></h3>
+      <div class="res-head"><span></span><span class="nm"></span><span>Role</span><span class="gain">Round</span><span class="total">Total</span></div>
+      <div class="res-list">${rows}</div>
+      <p class="help" style="margin:8px 2px 0">Points: crew win +1 · imposter side win +2 · Jester +3</p>
+    </section>
     <div class="sticky-bottom">${footer}</div>`;
 }
 
@@ -463,11 +479,10 @@ const SCREENS = {
   },
 
   setup() {
-    const st = S.settings;
-    const m = MODE_MAP[st.mode];
+    const m = MODE_MAP[S.settings.mode];
     const names = S.names;
     const filled = names.map((n) => n.trim()).filter(Boolean);
-    const err = setupError();
+    const err = playersError();
     const rows = names.map((n, i) => `
       <div class="player-row">
         <button class="av-btn" data-act="pickAvatar" data-arg="${i}" aria-label="Choose character for seat ${i + 1}">${esc(avatarAt(i))}<span class="seat-badge">${i + 1}</span></button>
@@ -476,20 +491,36 @@ const SCREENS = {
         <button class="mini-btn" data-act="moveName" data-arg="${i}" data-dir="1" ${i === names.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
         <button class="mini-btn del" data-act="delName" data-arg="${i}" aria-label="Remove">✕</button>
       </div>`).join('');
-    const offline = S.flow === 'offline';
-    return `${topbar(offline ? 'Offline game' : 'New case', { back: 'go:mode' })}
-      ${offline ? '<p class="center muted small" style="margin:0">📴 No internet needed. You\'ll get a code that every phone types in.</p>' : ''}
-      <button class="mode-pill" data-act="go" data-arg="mode"><span style="font-size:24px">${m.icon}</span><b>${m.name} mode</b><span class="gold small">Change</span></button>
-      <div class="panel">
-        <div class="section-title"><h3>Suspects</h3><span class="muted" data-filled="${filled.length}">${filled.length} player${filled.length === 1 ? '' : 's'}</span></div>
-        <p class="help">Enter names <b>in seating order</b>, going clockwise around the table. Tap a face to pick a character.</p>
-        <div class="players">${rows}</div>
-        ${names.length < MAX_PLAYERS ? '<button class="btn btn-ghost" style="margin-top:10px;min-height:48px" data-act="addName">＋ Add player</button>' : ''}
-        <div id="seatPreview">${seatPreview()}</div>
+    return `${topbar(`${m.icon} ${m.name}`, { back: 'go:mode' })}
+      ${steps(1)}
+      <div class="intro">
+        <h1 class="h-title">Who's playing?</h1>
+        <p class="muted">Add names <b>in seating order</b>, going clockwise. Tap a face to change it.</p>
       </div>
-      ${settingsHTML(st, filled.length, true)}
+      <div class="players">${rows}</div>
+      ${names.length < MAX_PLAYERS ? '<button class="btn btn-ghost add-btn" data-act="addName">＋ Add player</button>' : ''}
+      <div id="seatPreview">${seatPreview()}</div>
       <div class="sticky-bottom">
-        <div class="err" id="setupErr">${err ? esc(err) : ''}</div>
+        <div class="err" id="setupErr"><span data-filled="${filled.length}"></span>${err ? esc(err) : ''}</div>
+        <button class="btn btn-gold" data-act="go" data-arg="rules" ${err ? 'disabled' : ''} id="toRules">Next: rules →</button>
+      </div>`;
+  },
+
+  rules() {
+    const st = S.settings;
+    const m = MODE_MAP[st.mode];
+    const n = S.names.map((x) => x.trim()).filter(Boolean).length;
+    const err = setupError();
+    const offline = S.flow === 'offline';
+    return `${topbar(`${m.icon} ${m.name}`, { back: 'go:setup' })}
+      ${steps(2)}
+      <div class="intro">
+        <h1 class="h-title">Case rules</h1>
+        <p class="muted">${n} players${offline ? ' · 📴 offline game, you\'ll get a code for every phone' : ''}</p>
+      </div>
+      ${settingsHTML(st, n, true)}
+      <div class="sticky-bottom">
+        <div class="err">${err ? esc(err) : ''}</div>
         <button class="btn btn-gold" data-act="startLocal" ${err ? 'disabled' : ''}>${offline ? '🔑 Create game code' : '🗂️ Open the case'}</button>
       </div>`;
   },
@@ -741,9 +772,8 @@ const SCREENS = {
         <div class="section-title"><h3>Suspects</h3><span class="muted">${st.players.length} joined</span></div>
         <p class="help">${host ? 'Put players <b>in seating order</b> (clockwise) with the arrows.' : 'The host arranges everyone in seating order.'} Tap your own face to change your character.</p>
         <div class="players">${rows}</div>
-        ${seatingTable(st.players, null, 'THE TABLE')}
       </div>
-      ${settingsHTML(settings, st.players.length, host)}
+      ${host ? settingsHTML(settings, st.players.length, true) : rulesSummary(settings)}
       <div class="sticky-bottom">
         ${host
           ? `<div class="err">${err ? esc(err) : ''}</div><button class="btn btn-gold" data-act="oStart" ${err ? 'disabled' : ''}>🗂️ Open the case</button>`
@@ -983,6 +1013,19 @@ function modalHTML() {
 }
 
 // ---------------------------------------------------------------- local game logic
+function steps(cur) {
+  const items = ['Players', 'Rules'];
+  return `<div class="steps">${items.map((t, i) => `<span class="${i + 1 === cur ? 'on' : i + 1 < cur ? 'done' : ''}"><i>${i + 1 < cur ? '✓' : i + 1}</i>${t}</span>`).join('<b></b>')}</div>`;
+}
+
+function playersError() {
+  const names = S.names.map((n) => n.trim()).filter(Boolean);
+  const keys = names.map(streakKey);
+  if (names.length < MIN_PLAYERS) return `Add at least ${MIN_PLAYERS} players (${names.length} so far).`;
+  if (new Set(keys).size !== keys.length) return 'Two players have the same name.';
+  return null;
+}
+
 function setupError() {
   const names = S.names.map((n) => n.trim()).filter(Boolean);
   const keys = names.map(streakKey);
@@ -993,7 +1036,7 @@ function setupError() {
 function saveSettings() { store.set('settings', S.settings); }
 
 function startLocal() {
-  if (S.screen === 'setup') { const e = setupError(); if (e) { toast(e); return; } }
+  if (S.screen === 'rules' || S.screen === 'setup') { const e = setupError(); if (e) { toast(e); return; } }
   const seated = S.names.map((n, i) => ({ name: n.trim(), avatar: avatarAt(i) })).filter((p) => p.name);
   const players = seated.map((p, i) => ({ id: 'p' + i, name: p.name, avatar: p.avatar }));
   const offline = S.flow === 'offline';
@@ -1471,13 +1514,11 @@ document.addEventListener('input', (e) => {
     S.names[+el.dataset.i] = el.value;
     store.set('names', S.names);
     // Update live bits without stealing focus.
-    const err = setupError();
+    const err = playersError();
     const errEl = document.getElementById('setupErr');
-    if (errEl) errEl.textContent = err || '';
-    const btn = document.querySelector('[data-act="startLocal"]');
+    if (errEl) errEl.innerHTML = `<span data-filled="${S.names.filter((n) => n.trim()).length}"></span>${esc(err || '')}`;
+    const btn = document.getElementById('toRules');
     if (btn) btn.disabled = !!err;
-    const filled = S.names.map((n) => n.trim()).filter(Boolean);
-    if (filled.length !== (document.querySelector('[data-filled]') || {}).dataset?.filled * 1) { render(); return; }
     const prev = document.getElementById('seatPreview');
     if (prev) prev.innerHTML = seatPreview();
   } else if (kind === 'myName') {
