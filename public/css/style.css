@@ -1,4 +1,4 @@
-/* Sus Sleuth — noir detective theme */
+/* Alibi: noir detective theme */
 :root {
   --bg: #0e131f;
   --bg2: #151c2c;
@@ -444,3 +444,7 @@ div:not(.readonly) > .panel + .panel { margin-top: 0; }
 .fx-toggles { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
 .fx-btn { padding: 8px 14px; border-radius: 99px; font-size: 13px; font-weight: 700; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
 .fx-btn.on { color: var(--gold2); border-color: #6b5326; }
+.title { font-size: 72px; letter-spacing: 6px; }
+.offline-badge { margin: 0; text-align: center; font-size: 13px; color: var(--muted, #9aa3b5); }
+.offline-badge.ok { color: #7fd69a; }
+.offline-badge.warn { color: #f0b35a; }

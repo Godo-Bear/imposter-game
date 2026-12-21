@@ -2,7 +2,7 @@
   "name": "imposter-game",
   "version": "1.0.0",
   "private": true,
-  "description": "Sus Sleuth: a find-the-imposter party game you can play on one or many phones.",
+  "description": "Alibi: a find-the-imposter party game you can play on one or many phones.",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",

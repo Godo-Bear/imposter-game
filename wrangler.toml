@@ -1,4 +1,4 @@
-# Cloudflare Worker config for Sus Sleuth.
+# Cloudflare Worker config for Alibi.
 # "name" must match the project name in the Cloudflare dashboard.
 name = "imposter-game"
 main = "src/worker.js"

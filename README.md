@@ -1,4 +1,4 @@
-# 🕵️ Sus Sleuth: Find the Imposter
+# 🕵️ Alibi: Find the Imposter
 
 A detective-themed party game for 3–20 players. Everyone gets a secret word except the **imposter(s)**, who have to bluff their way through. Play on **one phone** (pass and play), or on **everyone's own phone**, either online or **completely offline**.
 
@@ -42,6 +42,7 @@ Switch each one on or off in setup:
 | 🤝 Accomplice | Imposters | Knows the word and who the imposters are, but they don't know the Accomplice. |
 
 ## Options
+- **Noir-jazz background music** during the discussion (made in code, works offline), with its own on/off switch
 - **Sound effects & vibration** (made in code, so they work offline). The reveal sounds and buzzes the same for every role, so it never gives the imposter away. Both can be switched off on the home screen.
 - **Characters**: every player picks an emoji character, shown on the table, suspect cards and results
 - Number of imposters

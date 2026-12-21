@@ -10,7 +10,7 @@ import {
   chooseSeed, joinUrl, parseJoinHash, cleanCode,
 } from './shared/offline-code.js';
 import qrcode from './vendor/qrcode.js';
-import { play, vibrate, unlock, setSound, setVibe, soundEnabled, vibeEnabled, canVibrate } from './sfx.js';
+import { play, vibrate, unlock, setSound, setVibe, soundEnabled, vibeEnabled, canVibrate, musicEnabled, setMusic, startMusic, stopMusic } from './sfx.js';
 
 // ---------------------------------------------------------------- storage
 const store = {
@@ -101,8 +101,42 @@ function render() {
 
 function go(screen) { S.screen = screen; S.modal = null; render(); }
 
+// Offline readiness: true once every file the app needs is in the SW cache.
+let offlineReady = null; // null = checking, false = not yet, true = ready
+const OFFLINE_FILES = ['/', '/css/style.css', '/js/app.js', '/js/sfx.js', '/js/shared/game.js', '/js/shared/words.js', '/js/shared/offline-code.js', '/js/vendor/qrcode.js'];
+async function checkOfflineReady() {
+  let ok = false;
+  try {
+    if ('caches' in window && navigator.serviceWorker?.controller) {
+      const hits = await Promise.all(OFFLINE_FILES.map((u) => caches.match(u)));
+      ok = hits.every((r) => r && !r.redirected && r.ok);
+    }
+  } catch { ok = false; }
+  if (ok !== offlineReady) { offlineReady = ok; if (currentScreen() === 'home') render(); }
+}
+function offlineBadge() {
+  if (!navigator.onLine) {
+    return offlineReady === false
+      ? '<p class="offline-badge warn">⚠️ You\'re offline and this phone hasn\'t saved the game yet. Open it once with internet, then reopen.</p>'
+      : '<p class="offline-badge ok">📴 Offline mode: pass &amp; play and offline multi-phone games work.</p>';
+  }
+  if (offlineReady) return '<p class="offline-badge ok">✓ Ready to play offline</p>';
+  if (offlineReady === false) return '<p class="offline-badge">⏳ Saving for offline play… keep the app open a few seconds</p>';
+  return '';
+}
+window.addEventListener('online', () => render());
+window.addEventListener('offline', () => render());
+
+const MUSIC_SCREENS = new Set(['discuss', 'o-discuss']);
+function syncMusic(scr = currentScreen()) {
+  if (MUSIC_SCREENS.has(scr) && document.visibilityState === 'visible') startMusic();
+  else stopMusic();
+}
+document.addEventListener('visibilitychange', () => syncMusic());
+
 function afterRender(scr, prev) {
   document.querySelectorAll('.card-stage').forEach((stage) => bindHold(stage));
+  syncMusic(scr);
   tick();
   if ((scr === 'results' || scr === 'o-results')) {
     const key = scr === 'results' ? S.game && S.game.round.id + (S.game.guess ? S.game.guess.right : '') : S.on.state.round && S.on.state.round.id + (S.on.state.outcome && S.on.state.outcome.reason);
@@ -452,7 +486,7 @@ const SCREENS = {
     return `
       <div class="home-hero">
         <svg class="logo" viewBox="0 0 120 120" aria-hidden="true">${LOGO_INNER}</svg>
-        <div class="title">SUS<span>SLEUTH</span></div>
+        <div class="title">ALIBI</div>
         <div class="stamp-mini">FIND THE IMPOSTER</div>
       </div>
       <div class="home-actions">
@@ -464,10 +498,11 @@ const SCREENS = {
         ${canInstall ? `<button class="home-card" data-act="install"><div class="emoji">📲</div><div><b>Add to home screen</b><small>Install it like an app, works offline</small></div><span class="chev">›</span></button>` : ''}
       </div>
       <div class="fx-toggles">
-        <button class="fx-btn ${soundEnabled() ? 'on' : ''}" data-act="toggleSound" aria-pressed="${soundEnabled()}">${soundEnabled() ? '🔊 Sound on' : '🔇 Sound off'}</button>
-        ${canVibrate() ? `<button class="fx-btn ${vibeEnabled() ? 'on' : ''}" data-act="toggleVibe" aria-pressed="${vibeEnabled()}">${vibeEnabled() ? '📳 Vibration on' : '📴 Vibration off'}</button>` : ''}
+        <button class="fx-btn ${soundEnabled() ? 'on' : ''}" data-act="toggleSound" aria-pressed="${soundEnabled()}">${soundEnabled() ? '🔊 Sounds' : '🔇 Sounds'}</button>
+        <button class="fx-btn ${musicEnabled() ? 'on' : ''}" data-act="toggleMusic" aria-pressed="${musicEnabled()}">${musicEnabled() ? '🎵 Music' : '🔇 Music'}</button>
+        ${canVibrate() ? `<button class="fx-btn ${vibeEnabled() ? 'on' : ''}" data-act="toggleVibe" aria-pressed="${vibeEnabled()}">${vibeEnabled() ? '📳 Vibration' : '📴 Vibration'}</button>` : ''}
       </div>
-      ${navigator.onLine ? '' : '<p class="center small gold" style="margin:0">📴 You\'re offline. Pass &amp; play and offline multi-phone games still work.</p>'}
+      ${offlineBadge()}
       <p class="center muted small" style="margin-top:auto">3–${MAX_PLAYERS} players · ${CATEGORIES.length} topics · ${CATEGORIES.reduce((s, c) => s + c.words.length, 0)} words</p>`;
   },
 
@@ -577,7 +612,7 @@ const SCREENS = {
   discuss() {
     const g = S.game;
     const starter = g.players.find((p) => p.id === g.round.starter);
-    return `${topbar(`Round ${g.roundNo}`, { back: 'quit' })}
+    return `${topbar(`Round ${g.roundNo}`, { back: 'quit', right: musicBtn() })}
       ${g.blockUsed ? shieldNote(g.players.find((p) => p.id === g.round.protectedId)) : starterBanner(starter.name)}
       ${seatingTable(g.players, g.round.starter, '↻<br>clockwise')}
       ${timerHTML(g.endsAt, g.round.timer)}
@@ -683,7 +718,7 @@ const SCREENS = {
         <button class="home-card" data-act="go" data-arg="off-join"><div class="emoji">🔑</div><div><b>Join offline game</b><small>Type the code from the host's phone</small></div><span class="chev">›</span></button>
       </div>
       <div class="panel howto"><h3>How offline works</h3>
-        <p style="margin:0">Every phone works out the same secret round from the host's code, with nothing sent over the internet. Each phone only needs to have opened Sus Sleuth once with a connection (adding it to your home screen is best). After that it works in airplane mode.</p>
+        <p style="margin:0">Every phone works out the same secret round from the host's code, with nothing sent over the internet. Each phone only needs to have opened Alibi once with a connection (adding it to your home screen is best). After that it works in airplane mode.</p>
       </div>`;
   },
 
@@ -699,7 +734,7 @@ const SCREENS = {
         <div class="code code-long">${esc(formatSetupCode(g.code))}</div>
         ${g.roundNo > 1 ? `<div class="small" style="margin-top:8px">Already joined? Round code: <b class="typed" style="font-size:22px;letter-spacing:3px">${esc(encodeRound(g.code, g.seed))}</b></div>` : ''}
       </div>
-      <p class="help center" style="margin:0">Each player: scan the QR with their camera, or open Sus Sleuth → Multiple phones → <b>Join offline game</b> and type the code. Then tap their own name.</p>
+      <p class="help center" style="margin:0">Each player: scan the QR with their camera, or open Alibi → Multiple phones → <b>Join offline game</b> and type the code. Then tap their own name.</p>
       <div class="panel">
         <div class="section-title"><h3>Your card</h3>${me ? `<button class="btn-link small" data-act="offHostSeat" data-arg="">Not ${esc(me.name)}?</button>` : ''}</div>
         ${me ? `<div class="reveal">${cardStage(card, me.name, '', g.roundNo)}${HOLD_BTN}</div>`
@@ -841,7 +876,7 @@ const SCREENS = {
     const inRound = st.players.filter((p) => st.round.playerIds.includes(p.id));
     const starter = st.players.find((p) => p.id === st.round.starter) || { name: '?' };
     const hostP = st.players.find((p) => p.id === st.hostId);
-    return `${topbar(`Round ${st.roundNo}`, { back: 'oLeave', right: statusPill() })}
+    return `${topbar(`Round ${st.roundNo}`, { back: 'oLeave', right: musicBtn() })}
       ${st.blocked ? shieldNote(st.players.find((p) => p.id === st.blocked)) : starterBanner(starter.name, starter.id === st.you)}
       ${seatingTable(inRound, st.round.starter, '↻<br>clockwise')}
       ${timerHTML(st.endsAt, st.round.timer, st.skew)}
@@ -921,6 +956,10 @@ const SCREENS = {
     })}`;
   },
 };
+
+function musicBtn() {
+  return `<button class="icon-btn" data-act="toggleMusic" aria-label="${musicEnabled() ? 'Mute music' : 'Play music'}">${musicEnabled() ? '🎵' : '🔇'}</button>`;
+}
 
 function starterBanner(name, isYou = false) {
   return `<div class="starter-banner">
@@ -1037,7 +1076,7 @@ function modalHTML() {
         <li>Open this page in <b>Safari</b>.</li>
         <li>Tap the <b>Share</b> button (square with an arrow).</li>
         <li>Scroll down and tap <b>Add to Home Screen</b>.</li>
-        <li>Tap <b>Add</b>. Sus Sleuth now opens full screen like an app.</li>
+        <li>Tap <b>Add</b>. Alibi now opens full screen like an app.</li>
       </ol>`;
   }
   return `<div class="modal-back" data-act="closeModal"><div class="modal" data-stop="1">${body}
@@ -1193,6 +1232,12 @@ const A = {
 
   playLocal() { S.flow = 'local'; go('mode'); },
   toggleSound() { setSound(!soundEnabled()); render(); },
+  toggleMusic() {
+    setMusic(!musicEnabled());
+    if (musicEnabled()) unlock();
+    render();
+    toast(musicEnabled() ? '🎵 Music on (plays during the discussion)' : '🔇 Music off');
+  },
   toggleVibe() { setVibe(!vibeEnabled()); render(); },
   playOnline() {
     if (!navigator.onLine) toast("📴 You look offline. Online rooms need internet, so try an offline game.");
@@ -1526,7 +1571,7 @@ async function hostCreate(mode) {
 }
 
 // ---------------------------------------------------------------- sounds for taps
-const SILENT = new Set(['toggleSound', 'toggleVibe', 'noop', 'closeModal']);
+const SILENT = new Set(['toggleSound', 'toggleVibe', 'toggleMusic', 'noop', 'closeModal']);
 function clickSound(act, el) {
   if (SILENT.has(act) || el.classList.contains('modal-back')) return;
   if (['toggleSuspect', 'oToggle', 'accuseToggle'].includes(act)) {
@@ -1646,6 +1691,15 @@ window.addEventListener('hashchange', () => {
   }
   if (S.screen !== 'online') render();
   if ('serviceWorker' in navigator && window.isSecureContext) {
-    navigator.serviceWorker.register('/sw.js').catch(() => {});
+    navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => { reg.update().catch(() => {}); })
+      .catch(() => {});
+    // Re-check once the new worker takes control and has filled its cache.
+    navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(checkOfflineReady, 500));
+    navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'cached') checkOfflineReady(); });
+    navigator.serviceWorker.ready.then(() => setTimeout(checkOfflineReady, 300));
+    setTimeout(checkOfflineReady, 4000);
+  } else {
+    offlineReady = false;
   }
 })();

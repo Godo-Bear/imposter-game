@@ -2,7 +2,7 @@
 // Cloudflare Durable Object (multi-device mode).
 import { CATEGORIES, CATEGORY_MAP } from './words.js';
 
-export const APP_NAME = 'Sus Sleuth';
+export const APP_NAME = 'Alibi';
 
 export const MODES = [
   {

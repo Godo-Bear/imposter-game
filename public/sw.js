@@ -1,7 +1,7 @@
-// Service worker: makes Sus Sleuth installable and fully playable offline.
+// Service worker: makes Alibi installable and fully playable offline.
 // Strategy: serve from cache instantly, refresh the cache in the background
 // (stale-while-revalidate), so the app opens even with no or bad signal.
-const VERSION = 'sus-sleuth-v7';
+const VERSION = 'alibi-v8';
 const CORE = [
   '/',
   '/css/style.css',
@@ -44,6 +44,8 @@ self.addEventListener('activate', (e) => {
     const keys = await caches.keys();
     await Promise.all(keys.filter((k) => k !== VERSION).map((k) => caches.delete(k)));
     await self.clients.claim();
+    const clients = await self.clients.matchAll({ type: 'window' });
+    clients.forEach((c) => c.postMessage('cached'));
   })());
 });
 
@@ -69,7 +71,7 @@ self.addEventListener('fetch', (e) => {
   e.waitUntil(network);
   e.respondWith((async () => {
     const cached = await caches.match(key, { ignoreSearch: nav });
-    if (cached) return cached;
+    if (cached && !cached.redirected) return cached;
     const res = await network;
     return res || new Response('Offline', { status: 503, headers: { 'content-type': 'text/plain' } });
   })());
