@@ -2,15 +2,15 @@
 // Every phone runs the same deterministic round from a shared seed, so no
 // server or internet is needed. The host's phone shows a game code (and QR);
 // each player enters it on their own phone and opens only their own card.
-import { MODES, EXTRA_ROLES, normalizeSettings, createRound, seededRng, streakKey, randInt, cleanAvatar } from './game.js';
-import { CATEGORIES } from './words.js';
+import { MODES, EXTRA_ROLES, CONTENT_LEVELS, normalizeSettings, createRound, seededRng, streakKey, randInt, cleanAvatar } from './game.js';
+import { CATEGORY_IDS, LANGS, allBanks } from './bank.js';
 
 const ALPH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32 (no I, L, O, U)
 const TIMERS = [0, 60, 120, 180, 300, 90];
 const CLUES = ['none', 'category', 'hint'];
-const CAT_BITS = 26; // room for up to 26 topics
-const CAT_IDS = CATEGORIES.slice(0, CAT_BITS).map((c) => c.id);
-const SEED_BITS = 20;
+const CAT_BITS = 32; // room for up to 32 topics
+const CAT_IDS = CATEGORY_IDS.slice(0, CAT_BITS);
+const SEED_BITS = 16;
 
 function fnv(str) {
   let h = 0x811c9dc5;
@@ -20,10 +20,12 @@ function fnv(str) {
 
 // Changes whenever the word bank changes, so phones on different app
 // versions are detected instead of silently showing different words.
+const { WORDS, QUESTIONS } = allBanks();
 const BANK_FP = fnv([
   MODES.map((m) => m.id).join(','),
   EXTRA_ROLES.map((r) => r.id).join(','),
-  ...CATEGORIES.map((c) => c.id + ':' + c.words.map((w) => w.word).join(',')),
+  ...Object.entries(WORDS).flatMap(([lang, cats]) => cats.map((c) => lang + c.id + ':' + c.words.map((w) => (w.mature ? '!' : '') + w.word).join(','))),
+  ...Object.entries(QUESTIONS).map(([lang, q]) => lang + q.std.join(',') + q.adult.join(',')),
 ].join('|')) & 15;
 const ROLE_BITS = 7;
 
@@ -66,21 +68,24 @@ export function cleanCode(s) {
   return String(s || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
 }
 
-const SETUP_LEN = 16; // 75 data bits + 1 check character
-// fingerprint, mode, imposters, clue, know, roles, timer, cats, players, seed
-const SIZES = [4, 3, 4, 2, 1, ROLE_BITS, 3, CAT_BITS, 5, SEED_BITS];
-if (CATEGORIES.length > CAT_BITS) throw new Error('Too many topics for offline codes: raise CAT_BITS');
+const SETUP_LEN = 18; // 85 bits (82 used) + 1 check character
+// fingerprint, mode, imposters, clue, know, roles, timer, cats, players, content, lang, seed
+const SIZES = [4, 3, 4, 2, 1, ROLE_BITS, 3, CAT_BITS, 5, 2, 2, SEED_BITS];
+const DATA_BITS = (SETUP_LEN - 1) * 5;
+if (CATEGORY_IDS.length > CAT_BITS) throw new Error('Too many topics for offline codes: raise CAT_BITS');
+if (SIZES.reduce((a, b) => a + b, 0) > DATA_BITS) throw new Error('Offline code fields overflow');
 
-export function formatSetupCode(c) { return (c.match(/.{1,4}/g) || []).join('-'); }
+export function formatSetupCode(c) { return (c.match(/.{1,6}/g) || []).join('-'); }
 
 export function encodeSetup(settings, n, seed) {
   const s = normalizeSettings(settings);
   const timerIdx = s.mode === 'blitz' ? 5 : Math.max(0, TIMERS.indexOf(s.timer));
-  const catMask = CAT_IDS.reduce((m, id, i) => (s.categories.includes(id) ? m | (1 << i) : m), 0);
+  const catMask = CAT_IDS.reduce((m, id, i) => (s.categories.includes(id) ? m + 2 ** i : m), 0);
   const roles = EXTRA_ROLES.reduce((m, r, i) => (s.roles[r.id] ? m | (1 << i) : m), 0);
   const body = pack([
     [BANK_FP, 4], [MODES.findIndex((m) => m.id === s.mode), 3], [s.imposters, 4], [CLUES.indexOf(s.clue), 2],
-    [s.knowEachOther ? 1 : 0, 1], [roles, ROLE_BITS], [timerIdx, 3], [catMask, CAT_BITS], [n, 5], [seed, SEED_BITS],
+    [s.knowEachOther ? 1 : 0, 1], [roles, ROLE_BITS], [timerIdx, 3], [catMask, CAT_BITS], [n, 5],
+    [CONTENT_LEVELS.indexOf(s.content), 2], [Math.max(0, LANGS.findIndex((l) => l.id === s.lang)), 2], [seed, SEED_BITS],
   ]);
   const data = toB32(body, SETUP_LEN - 1);
   return data + checkChar(data);
@@ -91,7 +96,7 @@ export function decodeSetup(code) {
   if (c.length !== SETUP_LEN) throw new Error(`Game codes are ${SETUP_LEN} characters.`);
   if (checkChar(c.slice(0, -1)) !== c.slice(-1)) throw new Error('That code has a typo. Check it and try again.');
   const body = fromB32(c) >> 5n;
-  const [fp, modeIdx, imposters, clueIdx, know, roles, timerIdx, catMask, n, seed] = unpack(body, SIZES);
+  const [fp, modeIdx, imposters, clueIdx, know, roles, timerIdx, catMask, n, contentIdx, langIdx, seed] = unpack(body, SIZES);
   if (fp !== BANK_FP) throw new Error("This phone has a different version of the app. Open it once with internet to update, on both phones.");
   if (!MODES[modeIdx] || n < 3 || n > 20) throw new Error("That code doesn't look right.");
   const settings = normalizeSettings({
@@ -101,7 +106,9 @@ export function decodeSetup(code) {
     knowEachOther: !!know,
     roles: Object.fromEntries(EXTRA_ROLES.map((r, i) => [r.id, !!(roles & (1 << i))])),
     timer: TIMERS[timerIdx] || 0,
-    categories: CAT_IDS.filter((_, i) => catMask & (1 << i)),
+    categories: CAT_IDS.filter((_, i) => Math.floor(catMask / 2 ** i) % 2 === 1),
+    content: CONTENT_LEVELS[contentIdx] || 'standard',
+    lang: (LANGS[langIdx] || LANGS[0]).id,
   });
   return { code: c, settings, n, seed };
 }

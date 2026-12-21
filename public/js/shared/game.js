@@ -1,8 +1,11 @@
 // Shared game logic — used by the browser (one-device mode) and the
 // Cloudflare Durable Object (multi-device mode).
-import { CATEGORIES, CATEGORY_MAP } from './words.js';
+import { categoriesFor, CATEGORY_IDS, ADULT_IDS, questionPool, LANGS } from './bank.js';
 
 export const APP_NAME = 'Alibi';
+
+/** Default "translation": fills {placeholders}. Other languages pass their own t(). */
+export const tEN = (s, v = {}) => String(s).replace(/\{(\w+)\}/g, (_, k) => (v[k] ?? ''));
 
 export const MODES = [
   {
@@ -20,6 +23,15 @@ export const MODES = [
   {
     id: 'blitz', name: 'Blitz', icon: '⏱️', tag: '90 seconds on the clock',
     desc: 'One quick clue each, then vote before time runs out.',
+  },
+  // New modes go at the end: the order is part of offline game codes.
+  {
+    id: 'questions', name: 'Questions', icon: '💬', tag: 'Everyone answers a question',
+    desc: "The imposter secretly got a different question. Spot the answer that doesn't fit.",
+  },
+  {
+    id: 'draw', name: 'Draw', icon: '🎨', tag: 'Draw the word, one line at a time',
+    desc: 'Everyone adds to one big drawing. The imposter has to fake it.',
   },
 ];
 export const MODE_MAP = Object.fromEntries(MODES.map((m) => [m.id, m]));
@@ -57,7 +69,12 @@ export const DEFAULT_SETTINGS = {
   categories: ['food', 'animals', 'places', 'jobs', 'household'],
   timer: 0, // seconds, 0 = off
   roles: { jester: false, detective: false, witness: false, bodyguard: false, twins: false, mole: false, accomplice: false },
+  content: 'standard', // family | standard | spicy
+  lang: 'en', // language of the words and questions
+  drawRule: 'line', // line = one stroke per turn, free = draw until you tap Done
+  drawLaps: 2, // times round the table in Draw mode
 };
+export const CONTENT_LEVELS = ['family', 'standard', 'spicy'];
 
 export const MIN_PLAYERS = 3;
 export const MAX_PLAYERS = 20;
@@ -98,8 +115,13 @@ export function normalizeSettings(s) {
   for (const k of Object.keys(out.roles)) if (!(k in DEFAULT_SETTINGS.roles)) delete out.roles[k];
   for (const k of Object.keys(out.roles)) out.roles[k] = !!out.roles[k];
   if (!['none', 'category', 'hint'].includes(out.clue)) out.clue = 'category';
+  if (!CONTENT_LEVELS.includes(out.content)) out.content = 'standard';
+  if (!LANGS.some((l) => l.id === out.lang)) out.lang = 'en';
+  if (!['line', 'free'].includes(out.drawRule)) out.drawRule = 'line';
+  out.drawLaps = Math.max(1, Math.min(4, parseInt(out.drawLaps, 10) || 2));
   const chosen = Array.isArray(out.categories) ? out.categories : [];
-  out.categories = CATEGORIES.map((c) => c.id).filter((id) => chosen.includes(id));
+  // Canonical order, and the 18+ topics only with the Spicy pack.
+  out.categories = CATEGORY_IDS.filter((id) => chosen.includes(id) && (out.content === 'spicy' || !ADULT_IDS.includes(id)));
   out.imposters = Math.max(1, Math.min(15, parseInt(out.imposters, 10) || 1));
   out.timer = Math.max(0, Math.min(900, parseInt(out.timer, 10) || 0));
   out.knowEachOther = !!out.knowEachOther;
@@ -130,7 +152,7 @@ export function extraRoleCount(settings) {
 export function validate(settings, n) {
   if (n < MIN_PLAYERS) return `You need at least ${MIN_PLAYERS} players.`;
   if (n > MAX_PLAYERS) return `Maximum ${MAX_PLAYERS} players.`;
-  if (!settings.categories.length) return 'Pick at least one topic.';
+  if (settings.mode !== 'questions' && !settings.categories.length) return 'Pick at least one topic.';
   if (settings.imposters > maxImposters(n, settings.mode)) {
     return `Too many imposters for ${n} players (max ${maxImposters(n, settings.mode)}).`;
   }
@@ -148,12 +170,13 @@ export function effectiveTimer(settings) {
 }
 
 // ---------- word + imposter selection ----------
-export function pickWord(categoryIds, recent = [], rng = cryptoRand) {
+export function pickWord(categoryIds, recent = [], rng = cryptoRand, { lang = 'en', content = 'standard' } = {}) {
   // Canonical order, so every phone builds the identical pool from a seed.
-  const cats = CATEGORIES.filter((c) => categoryIds.includes(c.id));
+  const all = categoriesFor(lang).filter((c) => content === 'spicy' || !c.adult);
+  const cats = all.filter((c) => categoryIds.includes(c.id));
   const pool = [];
-  for (const c of (cats.length ? cats : CATEGORIES)) {
-    for (const w of c.words) pool.push({ cat: c, w });
+  for (const c of (cats.length ? cats : all)) {
+    for (const w of c.words) if (content !== 'family' || !w.mature) pool.push({ cat: c, w });
   }
   const recentSet = new Set(recent);
   let fresh = pool.filter((p) => !recentSet.has(p.w.word));
@@ -206,7 +229,19 @@ export function createRound(players, rawSettings, ctx = {}) {
     count = rng() < 0.12 ? 0 : 1 + randInt(count, rng);
   }
 
-  const { cat, w } = pickWord(settings.categories, ctx.recent || [], rng);
+  let cat;
+  let w;
+  if (mode === 'questions') {
+    const pool = questionPool(settings.lang, settings.content);
+    const recentSet = new Set(ctx.recent || []);
+    let fresh = pool.filter((q) => !recentSet.has(q.q));
+    if (!fresh.length) fresh = pool;
+    const q = pick(fresh, rng);
+    cat = { id: 'questions', name: 'Questions', icon: '💬' };
+    w = { word: q.q, alt: q.alt, hint: null };
+  } else {
+    ({ cat, w } = pickWord(settings.categories, ctx.recent || [], rng, settings));
+  }
   const imposters = pickImposters(players, count, ctx.streaks || {}, rng);
   const roles = {};
   for (const p of players) roles[p.id] = imposters.includes(p.id) ? 'imposter' : 'crew';
@@ -266,6 +301,11 @@ export function createRound(players, rawSettings, ctx = {}) {
     protectedId,
     twins,
     starter: pick(players, rng).id,
+    // Speaking order also goes a random way round, so it's harder to read anything into it.
+    direction: rng() < 0.5 ? 1 : -1,
+    lang: settings.lang,
+    drawRule: settings.drawRule,
+    drawLaps: settings.drawLaps,
     clue: settings.clue,
     knowEachOther: settings.knowEachOther,
     timer: effectiveTimer(settings),
@@ -273,22 +313,55 @@ export function createRound(players, rawSettings, ctx = {}) {
   };
 }
 
-/** What a single player sees on their secret card. */
-export function cardFor(round, id, nameOf = (x) => x) {
+// ---------- Draw mode turns ----------
+/** Speaking (and drawing) order: from the starter, the round's direction. */
+export function drawOrder(round) {
+  const ids = round.direction === -1 ? round.playerIds.slice().reverse() : round.playerIds;
+  const i = Math.max(0, ids.indexOf(round.starter));
+  return [...ids.slice(i), ...ids.slice(0, i)];
+}
+/** Whose turn it is after `turn` turns, and whether the drawing is finished. */
+export function drawTurn(round, turn, present = null) {
+  const order = drawOrder(round).filter((id) => !present || present.includes(id));
+  const n = order.length || 1;
+  const total = n * (round.drawLaps || 2);
+  return { pid: turn < total ? order[turn % n] : null, lap: Math.min(Math.floor(turn / n) + 1, round.drawLaps || 2), laps: round.drawLaps || 2, total, done: turn >= total };
+}
+/** A stroke sent by a phone, checked and cleaned. */
+export function cleanStroke(st, colors) {
+  if (!st || !Array.isArray(st.pts) || !st.pts.length) return null;
+  const pts = st.pts.slice(0, 320).map((p) => [Math.min(1, Math.max(0, +p[0] || 0)), Math.min(1, Math.max(0, +p[1] || 0))].map((v) => Math.round(v * 1000) / 1000));
+  const w = [0.007, 0.014, 0.028].includes(+st.w) ? +st.w : 0.014;
+  return { pts, w, c: colors };
+}
+
+/** What a single player sees on their secret card. t() translates. */
+export function cardFor(round, id, nameOf = (x) => x, t = tEN) {
   if (!round || !round.roles[id]) return null;
   const role = round.roles[id];
-  const cat = `${round.categoryIcon} ${round.categoryName}`;
+  const cat = `${round.categoryIcon} ${t(round.categoryName)}`;
   const notes = [];
 
   if (round.mode === 'undercover') {
     const isImp = role === 'imposter';
     return {
-      role: 'secret', tone: 'crew', stamp: 'CLASSIFIED',
-      title: 'Your secret word', word: isImp ? round.alt : round.word,
+      role: 'secret', tone: 'crew', stamp: t('CLASSIFIED'),
+      title: t('Your secret word'), word: isImp ? round.alt : round.word,
       category: cat,
-      notes: ['Undercover mode: someone has a slightly different word, and it might be you!', 'Listen for a clue that feels a little off.'],
+      notes: [t('Undercover mode: someone has a slightly different word, and it might be you!'), t('Listen for a clue that feels a little off.')],
     };
   }
+
+  if (round.mode === 'questions') {
+    const isImp = role === 'imposter';
+    return {
+      role: 'secret', tone: 'crew', stamp: t('CLASSIFIED'), question: true,
+      title: t('Your question'), word: isImp ? round.alt : round.word, category: null,
+      notes: [t("Answer it honestly, but cleverly. Don't say the question out loud!"), t('Someone got a slightly different question, and it might be you.')],
+    };
+  }
+
+  const drawNote = round.mode === 'draw' ? [t('Draw mode: on your turn, add ONE line to the picture. Crew: prove you know the word. Imposter: fake it!')] : [];
 
   if (role === 'imposter') {
     let category = null;
@@ -296,63 +369,109 @@ export function cardFor(round, id, nameOf = (x) => x) {
     if (round.clue === 'category' || round.clue === 'hint') category = cat;
     if (round.clue === 'hint') hint = round.hint;
     const mole = Object.keys(round.roles).find((x) => round.roles[x] === 'mole');
-    if (mole) notes.push(`Your Mole: ${nameOf(mole)}. They know the word and are on your side, but don't know you.`);
+    if (mole) notes.push(t("Your Mole: {name}. They know the word and are on your side, but don't know you.", { name: nameOf(mole) }));
     if (round.knowEachOther) {
       const partners = round.imposters.filter((x) => x !== id).map(nameOf);
-      if (partners.length) notes.push(`Fellow imposter${partners.length > 1 ? 's' : ''}: ${partners.join(', ')}`);
-      else if (round.mode === 'mystery') notes.push("You're working alone this time.");
+      if (partners.length === 1) notes.push(t('Fellow imposter: {names}', { names: partners.join(', ') }));
+      else if (partners.length) notes.push(t('Fellow imposters: {names}', { names: partners.join(', ') }));
+      else if (round.mode === 'mystery') notes.push(t("You're working alone this time."));
     }
-    notes.push("Blend in. Listen to the others' clues and bluff your way through.");
+    notes.push(...drawNote);
+    notes.push(t("Blend in. Listen to the others' clues and bluff your way through."));
     return {
-      role, tone: 'imposter', stamp: 'IMPOSTER',
-      title: "You're the imposter", word: null, category, hint, notes,
+      role, tone: 'imposter', stamp: t('IMPOSTER'),
+      title: t("You're the imposter"), word: null, category, hint, notes,
     };
   }
 
   const base = { role, category: cat, word: round.word };
   if (role === 'jester') {
     return {
-      ...base, tone: 'jester', stamp: 'JESTER', title: "You're the Jester",
-      notes: ['You know the word, but you WANT to be accused.', 'If the group votes for you, you win alone.'],
+      ...base, tone: 'jester', stamp: t('JESTER'), title: t("You're the Jester"),
+      notes: [t('You know the word, but you WANT to be accused.'), t('If the group votes for you, you win alone.')],
     };
   }
   if (role === 'detective') {
     if (round.detectiveClue) {
-      notes.push(`Lead: one of ${nameOf(round.detectiveClue[0])} or ${nameOf(round.detectiveClue[1])} is an imposter.`);
+      notes.push(t('Lead: one of {a} or {b} is an imposter.', { a: nameOf(round.detectiveClue[0]), b: nameOf(round.detectiveClue[1]) }));
     }
-    notes.push("Use your lead wisely — don't make it obvious you have one.");
-    return { ...base, tone: 'detective', stamp: 'DETECTIVE', title: "You're the Detective", notes };
+    notes.push(t("Use your lead wisely. Don't make it obvious you have one."));
+    return { ...base, tone: 'detective', stamp: t('DETECTIVE'), title: t("You're the Detective"), notes };
   }
   if (role === 'mole') {
     return {
-      ...base, tone: 'imposter', stamp: 'MOLE', title: "You're the Mole",
-      notes: ["You know the word, but you're secretly on the imposters' side.", "They know who you are; you don't know who they are. Help them blend in. You win if they escape."],
+      ...base, tone: 'imposter', stamp: t('MOLE'), title: t("You're the Mole"),
+      notes: [t("You know the word, but you're secretly on the imposters' side."), t("They know who you are; you don't know who they are. Help them blend in. You win if they escape.")],
     };
   }
   if (role === 'witness') {
-    if (round.witnessClue) notes.push(`You saw ${nameOf(round.witnessClue)} at the scene. They're definitely NOT an imposter.`);
-    notes.push('Careful: being innocent doesn\'t mean they\'re on your side…');
-    return { ...base, tone: 'detective', stamp: 'WITNESS', title: "You're the Witness", notes };
+    if (round.witnessClue) notes.push(t("You saw {name} at the scene. They're definitely NOT an imposter.", { name: nameOf(round.witnessClue) }));
+    notes.push(t("Careful: being innocent doesn't mean they're on your side…"));
+    return { ...base, tone: 'detective', stamp: t('WITNESS'), title: t("You're the Witness"), notes };
   }
   if (role === 'bodyguard') {
-    notes.push(`You're secretly protecting ${nameOf(round.protectedId)}.`);
-    notes.push('The first time the group accuses them, the accusation is blocked.');
-    return { ...base, tone: 'detective', stamp: 'BODYGUARD', title: "You're the Bodyguard", notes };
+    notes.push(t("You're secretly protecting {name}.", { name: nameOf(round.protectedId) }));
+    notes.push(t('The first time the group accuses them, the accusation is blocked.'));
+    return { ...base, tone: 'detective', stamp: t('BODYGUARD'), title: t("You're the Bodyguard"), notes };
   }
   if (role === 'twin') {
     const other = (round.twins || []).find((x) => x !== id);
-    notes.push(`Your twin is ${nameOf(other)}. You're both crew, so you can trust each other.`);
-    return { ...base, tone: 'crew', stamp: 'TWIN', title: "You're a Twin", notes };
+    notes.push(t("Your twin is {name}. You're both crew, so you can trust each other.", { name: nameOf(other) }));
+    return { ...base, tone: 'crew', stamp: t('TWIN'), title: t("You're a Twin"), notes };
   }
   if (role === 'accomplice') {
     const imps = round.imposters.map(nameOf);
-    notes.push(`The imposter${imps.length > 1 ? 's are' : ' is'}: ${imps.join(', ')}`);
-    notes.push("They don't know you. Help them escape — you win if they do.");
-    return { ...base, tone: 'imposter', stamp: 'ACCOMPLICE', title: "You're the Accomplice", notes };
+    notes.push(imps.length > 1 ? t('The imposters are: {names}', { names: imps.join(', ') }) : t('The imposter is: {names}', { names: imps.join(', ') }));
+    notes.push(t("They don't know you. Help them escape. You win if they do."));
+    return { ...base, tone: 'imposter', stamp: t('ACCOMPLICE'), title: t("You're the Accomplice"), notes };
   }
-  if (round.mode === 'mystery') notes.push('There could be any number of imposters — even zero.');
-  notes.push('Give clues niche enough to clear you, but vague enough not to help the imposter.');
-  return { ...base, tone: 'crew', stamp: 'CREW', title: "You're crew", notes };
+  if (round.mode === 'mystery') notes.push(t('There could be any number of imposters, even zero.'));
+  notes.push(...drawNote);
+  if (round.mode !== 'draw') notes.push(t('Give clues niche enough to clear you, but vague enough not to help the imposter.'));
+  return { ...base, tone: 'crew', stamp: t('CREW'), title: t("You're crew"), notes };
+}
+
+/**
+ * For the end-of-round report: what this player had on their card, without
+ * the generic advice. [{ icon, text }]
+ */
+export function playerSecrets(round, id, nameOf = (x) => x, t = tEN) {
+  const role = round.roles[id];
+  if (!role) return [];
+  const out = [];
+  const isImp = role === 'imposter';
+  const topic = `${round.categoryIcon} ${t(round.categoryName)}`;
+  if (round.mode === 'questions') {
+    out.push({ icon: '❓', text: t('Question: {q}', { q: isImp ? round.alt : round.word }) });
+  } else if (round.mode === 'undercover') {
+    out.push({ icon: '🔑', text: isImp ? t('Word: {w} (the different one!)', { w: round.alt }) : t('Word: {w}', { w: round.word }) });
+  } else if (isImp) {
+    if (round.clue === 'hint') out.push({ icon: '🤫', text: t('No word. Saw the topic {topic} and the hint “{hint}”', { topic, hint: round.hint }) });
+    else if (round.clue === 'category') out.push({ icon: '🤫', text: t('No word. Saw the topic {topic}', { topic }) });
+    else out.push({ icon: '🤫', text: t('No word and no clues at all') });
+  } else {
+    out.push({ icon: '🔑', text: t('Word: {w}', { w: round.word }) });
+  }
+  if (isImp && round.mode !== 'undercover' && round.mode !== 'questions') {
+    const mole = Object.keys(round.roles).find((x) => round.roles[x] === 'mole');
+    if (mole) out.push({ icon: '🐀', text: t('Knew the Mole: {name}', { name: nameOf(mole) }) });
+    if (round.knowEachOther) {
+      const partners = round.imposters.filter((x) => x !== id).map(nameOf);
+      if (partners.length) out.push({ icon: '🤝', text: t('Knew the other imposters: {names}', { names: partners.join(', ') }) });
+    }
+  }
+  if (role === 'detective' && round.detectiveClue) out.push({ icon: '🔍', text: t('Lead: {a} or {b}', { a: nameOf(round.detectiveClue[0]), b: nameOf(round.detectiveClue[1]) }) });
+  if (role === 'witness' && round.witnessClue) out.push({ icon: '👁️', text: t('Knew {name} was innocent', { name: nameOf(round.witnessClue) }) });
+  if (role === 'bodyguard' && round.protectedId) out.push({ icon: '🛡️', text: t('Protected {name}', { name: nameOf(round.protectedId) }) });
+  if (role === 'twin') {
+    const other = (round.twins || []).find((x) => x !== id);
+    if (other) out.push({ icon: '👯', text: t('Twin: {name}', { name: nameOf(other) }) });
+  }
+  if (role === 'accomplice') out.push({ icon: '🤝', text: t('Knew the imposters: {names}', { names: round.imposters.map(nameOf).join(', ') }) });
+  if (role === 'mole') out.push({ icon: '🐀', text: t('Secretly helped the imposters') });
+  if (role === 'jester') out.push({ icon: '🃏', text: t('Wanted to be accused') });
+  if (round.starter === id) out.push({ icon: '🎙️', text: t('Went first') });
+  return out;
 }
 
 /**
@@ -371,6 +490,8 @@ export function resolveAccusation(round, accused, { blockUsed = false } = {}) {
   const correct = accused.length === imps.size && accused.every((a) => imps.has(a));
   if (correct) {
     if (imps.size === 0) return { type: 'crew', reason: 'no-imposters', correct: true };
+    // Questions mode: the question is already public, so there's nothing left to guess.
+    if (round.mode === 'questions') return { type: 'crew', reason: 'caught-q', correct: true };
     return { type: 'guess', reason: 'caught', correct: true };
   }
   if (imps.size === 0) return { type: 'nobody', reason: 'framed', correct: false };
@@ -383,17 +504,17 @@ export function finalOutcomeAfterGuess(guessedRight) {
     : { type: 'crew', reason: 'caught', correct: true };
 }
 
-export function outcomeText(outcome, round) {
+export function outcomeText(outcome, round, t = tEN) {
   const many = round.imposters.length > 1;
-  const imp = many ? 'imposters' : 'imposter';
   switch (outcome.reason) {
-    case 'jester': return { title: 'Jester wins!', stamp: 'FOOLED', line: 'You accused the Jester — exactly what they wanted.' };
-    case 'escaped': return { title: 'Imposters win!', stamp: 'UNSOLVED', line: `Wrong suspect${many ? 's' : ''}. The ${imp} got away with it.` };
-    case 'stole': return { title: 'Imposters win!', stamp: 'STOLEN', line: `Caught — but the ${imp} guessed the secret word and stole the win.` };
-    case 'caught': return { title: 'Crew wins!', stamp: 'CASE CLOSED', line: `The ${imp} ${many ? 'were' : 'was'} caught and couldn't guess the word.` };
-    case 'no-imposters': return { title: 'Crew wins!', stamp: 'CASE CLOSED', line: 'There were no imposters — and you trusted each other. Respect.' };
-    case 'framed': return { title: 'Nobody wins', stamp: 'FRAMED', line: 'There were no imposters… you framed an innocent!' };
-    default: return { title: 'Case over', stamp: 'CLOSED', line: '' };
+    case 'jester': return { title: t('Jester wins!'), stamp: t('FOOLED'), line: t('You accused the Jester: exactly what they wanted.') };
+    case 'escaped': return { title: t('Imposters win!'), stamp: t('UNSOLVED'), line: many ? t('Wrong suspects. The imposters got away with it.') : t('Wrong suspect. The imposter got away with it.') };
+    case 'stole': return { title: t('Imposters win!'), stamp: t('STOLEN'), line: many ? t('Caught, but the imposters guessed the secret word and stole the win.') : t('Caught, but the imposter guessed the secret word and stole the win.') };
+    case 'caught': return { title: t('Crew wins!'), stamp: t('CASE CLOSED'), line: many ? t("The imposters were caught and couldn't guess the word.") : t("The imposter was caught and couldn't guess the word.") };
+    case 'caught-q': return { title: t('Crew wins!'), stamp: t('CASE CLOSED'), line: many ? t('You spotted the imposters\' answers!') : t("You spotted the imposter's answer!") };
+    case 'no-imposters': return { title: t('Crew wins!'), stamp: t('CASE CLOSED'), line: t('There were no imposters, and you trusted each other. Respect.') };
+    case 'framed': return { title: t('Nobody wins'), stamp: t('FRAMED'), line: t('There were no imposters… you framed an innocent!') };
+    default: return { title: t('Case over'), stamp: t('CLOSED'), line: '' };
   }
 }
 

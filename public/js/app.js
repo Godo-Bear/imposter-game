@@ -2,15 +2,21 @@ import {
   APP_NAME, MODES, MODE_MAP, ROLES, EXTRA_ROLES, MIN_PLAYERS, MAX_PLAYERS, extraRoleCount,
   normalizeSettings, validate, maxImposters, createRound, AVATARS, defaultAvatar, cleanAvatar, cardFor, resolveAccusation,
   finalOutcomeAfterGuess, outcomeText, scoreRound, updateStreaks, pushRecent, checkGuess, streakKey,
+  drawTurn, drawOrder, playerSecrets,
 } from './shared/game.js';
 import { CATEGORIES } from './shared/words.js';
+import { categoriesFor, LANGS } from './shared/bank.js';
 import { OnlineClient, createRoom, roomStatus, loadSession, clearSession } from './online.js';
 import {
   encodeSetup, decodeSetup, formatSetupCode, encodeRound, decodeRound, offlinePlayers, offlineRound,
   chooseSeed, joinUrl, parseJoinHash, cleanCode,
 } from './shared/offline-code.js';
 import qrcode from './vendor/qrcode.js';
-import { play, vibrate, unlock, setSound, setVibe, soundEnabled, vibeEnabled, canVibrate, musicEnabled, setMusic, startMusic, stopMusic } from './sfx.js';
+import { play, vibrate, unlock, setSound, setVibe, soundEnabled, vibeEnabled, canVibrate, musicEnabled, setMusic, startMusic, stopMusic, setMusicStyle, previewMusic } from './sfx.js';
+import { THEMES, THEME_MAP } from './themes.js';
+import { caseIntro, accusationReveal, guessReveal, storyOpen, setStoryTranslator } from './story.js';
+import { DrawBoard, inkFor, paint } from './draw.js';
+import { UI_LANGS, makeT, translateText, translateDOM } from './shared/i18n.js';
 
 // ---------------------------------------------------------------- storage
 const store = {
@@ -38,6 +44,36 @@ const S = {
 };
 
 const $app = document.getElementById('app');
+
+// ---------------------------------------------------------------- language
+const guessLang = () => { const l = (navigator.language || 'en').slice(0, 2); return UI_LANGS.some((x) => x.id === l) ? l : 'en'; };
+let uiLang = UI_LANGS.some((x) => x.id === localStorage.getItem('sus.lang')) ? localStorage.getItem('sus.lang') : guessLang();
+let t = makeT(uiLang);
+const tr = (text) => (uiLang === 'en' ? text : translateText(String(text), uiLang) ?? text);
+const ask = (msg) => confirm(tr(msg));
+function setUiLang(l) {
+  uiLang = l;
+  t = makeT(l);
+  localStorage.setItem('sus.lang', l);
+  document.documentElement.lang = l;
+}
+document.documentElement.lang = uiLang;
+// First visit: words in the same language as the menus, if we have them.
+if (!store.get('settings', null) && LANGS.some((l) => l.id === uiLang)) S.settings = normalizeSettings({ ...S.settings, lang: uiLang });
+const langInfo = (id) => UI_LANGS.find((l) => l.id === id) || UI_LANGS[0];
+setStoryTranslator((el) => { if (uiLang !== 'en') translateDOM(el, uiLang); });
+
+// ---------------------------------------------------------------- theme
+let themeId = THEME_MAP[localStorage.getItem('sus.theme')] ? localStorage.getItem('sus.theme') : 'noir';
+const theme = () => THEME_MAP[themeId];
+function applyTheme(id) {
+  themeId = THEME_MAP[id] ? id : 'noir';
+  localStorage.setItem('sus.theme', themeId);
+  document.body.dataset.theme = themeId;
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content', theme().color);
+  setMusicStyle(themeId);
+}
+applyTheme(themeId);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const avatarAt = (i) => cleanAvatar(S.avatars[i], i);
 const av = (p, i) => (p && p.avatar) || defaultAvatar(i);
@@ -46,7 +82,7 @@ const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.
 
 function toast(msg) {
   const t = document.getElementById('toast');
-  t.textContent = msg;
+  t.textContent = tr(msg);
   t.classList.add('show');
   clearTimeout(toast.h);
   toast.h = setTimeout(() => t.classList.remove('show'), 2600);
@@ -71,7 +107,7 @@ function currentScreen() {
 }
 
 function render() {
-  if (holding) { pendingRender = true; return; }
+  if (holding || (board && board.drawing)) { pendingRender = true; return; }
   const scr = currentScreen();
   const fn = SCREENS[scr] || SCREENS.home;
   const same = scr === lastScreen;
@@ -83,6 +119,7 @@ function render() {
   const scroll = window.scrollY;
 
   $app.innerHTML = `<div class="screen ${same ? '' : 'enter'}" data-screen="${scr}">${fn()}</div>${S.modal ? modalHTML() : ''}`;
+  if (uiLang !== 'en') translateDOM($app, uiLang);
 
   if (same) {
     for (const [id, v] of Object.entries(vals)) { const el = document.getElementById(id); if (el && el.dataset.keep !== 'no') el.value = v; }
@@ -103,7 +140,10 @@ function go(screen) { S.screen = screen; S.modal = null; render(); }
 
 // Offline readiness: true once every file the app needs is in the SW cache.
 let offlineReady = null; // null = checking, false = not yet, true = ready
-const OFFLINE_FILES = ['/', '/css/style.css', '/js/app.js', '/js/sfx.js', '/js/shared/game.js', '/js/shared/words.js', '/js/shared/offline-code.js', '/js/vendor/qrcode.js'];
+// Every module the app imports: if one is missing from the cache, it won't start offline.
+const OFFLINE_FILES = ['/', '/css/style.css', '/js/app.js', '/js/online.js', '/js/sfx.js', '/js/themes.js', '/js/story.js', '/js/draw.js', '/js/draw-colors.js',
+  '/js/shared/game.js', '/js/shared/bank.js', '/js/shared/words.js', '/js/shared/words-es.js', '/js/shared/words-fr.js', '/js/shared/questions.js',
+  '/js/shared/questions-intl.js', '/js/shared/i18n.js', '/js/shared/lang/es.js', '/js/shared/lang/fr.js', '/js/shared/offline-code.js', '/js/vendor/qrcode.js'];
 async function checkOfflineReady() {
   let ok = false;
   try {
@@ -136,11 +176,12 @@ document.addEventListener('visibilitychange', () => syncMusic());
 
 function afterRender(scr, prev) {
   document.querySelectorAll('.card-stage').forEach((stage) => bindHold(stage));
+  mountBoard();
   syncMusic(scr);
   tick();
   if ((scr === 'results' || scr === 'o-results')) {
     const key = scr === 'results' ? S.game && S.game.round.id + (S.game.guess ? S.game.guess.right : '') : S.on.state.round && S.on.state.round.id + (S.on.state.outcome && S.on.state.outcome.reason);
-    if (key && afterRender.confetti !== key) {
+    if (key && afterRender.confetti !== key && !storyOpen()) {
       afterRender.confetti = key;
       const outcome = scr === 'results' ? S.game.outcome : S.on.state.outcome;
       const type = outcome && outcome.type;
@@ -162,8 +203,13 @@ function afterRender(scr, prev) {
   else if (scr === 'blocked' || (scr === 'o-discuss' && S.on.state.blocked && afterRender.blocked !== S.on.state.round.id)) {
     if (scr === 'o-discuss') afterRender.blocked = S.on.state.round.id;
     play.blocked(); vibrate([80, 40, 80]);
-  } else if (scr === 'verdict' || scr === 'o-guess') { play.caught(); vibrate([60, 40, 120]); }
+  } else if ((scr === 'verdict' || scr === 'o-guess') && !storyOpen()) { play.caught(); vibrate([60, 40, 120]); }
   else if (scr === 'o-reveal' || scr === 'o-vote') { play.pop(); }
+  if (scr === 'tally' || scr === 'o-tally') {
+    const n = +(document.querySelector('.tally')?.dataset.votes || 0);
+    for (let i = 0; i < n; i++) setTimeout(() => { play.pop(); vibrate(10); }, 500 + i * 450);
+    setTimeout(() => { play.stamp(); vibrate(40); }, 700 + n * 450);
+  }
 }
 
 // ---------------------------------------------------------------- hold to reveal
@@ -212,12 +258,13 @@ const REVEAL_HOOKS = {
   local() {
     S.game.seen = true;
     const b = document.querySelector('[data-act="nextReveal"]');
-    if (b) b.disabled = false;
+    const g = S.game;
+    if (b) b.disabled = g.round.mode === 'questions' && !g.answers[g.players[g.idx].id];
   },
   online() {
     if (S.on && S.on.state && S.on.state.round) S.on.seenRound = S.on.state.round.id;
     const b = document.querySelector('[data-act="oReady"]');
-    if (b) b.disabled = false;
+    if (b) b.disabled = S.on.state.round.mode === 'questions' && !(S.on.answer || '').trim();
   },
 };
 
@@ -228,7 +275,7 @@ const FINGERPRINT = `<svg viewBox="0 0 64 64" fill="none" stroke="#2b2318" strok
 
 function dossier(card) {
   const word = card.word
-    ? `<div class="dossier-word">${esc(card.word)}</div>`
+    ? `<div class="dossier-word ${card.question ? 'q' : ''}" translate="no">${esc(card.word)}</div>`
     : `<div class="dossier-word imp">🤫 No word</div>`;
   let meta = '';
   if (card.category) meta += `<div class="dossier-meta">Topic: <b>${esc(card.category)}</b></div>`;
@@ -246,8 +293,8 @@ function cardStage(card, name, hook, caseNo = 1) {
   return `<div class="card-stage" data-onreveal="${hook || ''}" tabindex="0" aria-label="Press and hold to reveal your card">
     <div class="card3d">
       <div class="face front">
-        <div class="folder-label"><span>CASE #${String(caseNo).padStart(3, '0')}</span><span>${esc(name).toUpperCase()}</span></div>
-        <div class="big-stamp">TOP SECRET</div>
+        <div class="folder-label"><span>${theme().file} #${String(caseNo).padStart(3, '0')}</span><span>${esc(name).toUpperCase()}</span></div>
+        <div class="big-stamp">${theme().secret}</div>
         <div class="fingerprint">${FINGERPRINT}</div>
         <div class="front-hint">Press &amp; hold to open</div>
       </div>
@@ -266,14 +313,15 @@ function topbar(title, { back = null, right = '' } = {}) {
   </div>`;
 }
 
-function seatingTable(players, starterId, centerText) {
+function seatingTable(players, starterId, centerText, order = null) {
   const n = players.length;
   if (!n) return '';
   const seats = players.map((p, i) => {
     const a = (-90 + (i * 360) / n) * (Math.PI / 180);
     const x = 50 + 41 * Math.cos(a);
     const y = 50 + 41 * Math.sin(a);
-    return `<div class="seat ${p.id === starterId ? 'starter' : ''}" style="left:${x}%;top:${y}%"><div class="av">${esc(av(p, i))}</div><span>${esc(p.name || '—')}</span></div>`;
+    const k = order ? order.indexOf(p.id) : -1;
+    return `<div class="seat ${p.id === starterId ? 'starter' : ''}" style="left:${x}%;top:${y}%"><div class="av">${esc(av(p, i))}${k >= 0 ? `<b class="order-n">${k + 1}</b>` : ''}</div><span>${esc(p.name || '—')}</span></div>`;
   }).join('');
   return `<div class="table-wrap"><div class="table">${centerText || ''}</div>${seats}</div>`;
 }
@@ -312,12 +360,13 @@ function settingsHTML(st, n, editable) {
       <button data-act="impDelta" data-arg="1" ${st.imposters >= maxI ? 'disabled' : ''} aria-label="More">+</button>
     </div>`,
   );
-  if (mode !== 'undercover') {
+  if (mode !== 'undercover' && mode !== 'questions') {
     g1 += `<div class="set-row col"><div class="txt"><b>What the imposter sees</b><small>${st.clue === 'none' ? 'Nothing at all. Hard mode.' : st.clue === 'category' ? 'Just the topic, e.g. “🦁 Animals”.' : 'The topic plus a loose hint word.'}</small></div>
       ${seg('clue', [['none', 'Nothing'], ['category', 'Topic'], ['hint', 'Topic + hint']])}</div>`;
     if (st.imposters > 1 || mode === 'mystery') g1 += row('Imposters know each other', '', sw(st.knowEachOther, 'toggleKnow'));
   }
 
+  const cats = visibleCats(st);
   let html = `<div class="settings ${editable ? '' : 'readonly'}">`;
   html += `<section class="group"><h3 class="group-title">🦹 Imposters</h3><div class="panel tight">${g1}</div></section>`;
 
@@ -332,10 +381,30 @@ function settingsHTML(st, n, editable) {
         </button>`).join('')}</div></section>`;
   }
 
+  // Group: Draw mode
+  if (mode === 'draw') {
+    html += `<section class="group"><h3 class="group-title">🎨 Drawing</h3><div class="panel tight">
+      <div class="set-row col"><div class="txt"><b>Each turn</b><small>${st.drawRule === 'line' ? 'One stroke, then it passes automatically.' : 'Draw as much as you like, then tap Done.'}</small></div>
+        ${seg('drawRule', [['line', '✏️ One line'], ['free', '🖌️ Free draw']])}</div>
+      ${row('Times round the table', 'Then it\'s time to vote', `<div class="stepper sm">
+        <button data-act="lapsDelta" data-arg="-1" ${st.drawLaps <= 1 ? 'disabled' : ''} aria-label="Fewer">−</button>
+        <div class="val">${st.drawLaps}</div>
+        <button data-act="lapsDelta" data-arg="1" ${st.drawLaps >= 4 ? 'disabled' : ''} aria-label="More">+</button></div>`)}
+    </div></section>`;
+  }
+
+  // Group: content
+  html += `<section class="group"><h3 class="group-title">🔞 Content</h3><div class="panel tight">
+    <div class="set-row col"><div class="txt"><b>Who's playing?</b><small>${{ family: 'Family friendly: nothing grown-up, great with kids.', standard: 'The normal mix.', spicy: 'Adds 18+ party topics and questions (dating, nights out, awkward moments). Nothing explicit.' }[st.content]}</small></div>
+      ${seg('content', [['family', '👨‍👩‍👧 Family'], ['standard', '🙂 Standard'], ['spicy', '🌶️ Spicy 18+']])}</div>
+    <div class="set-row col"><div class="txt"><b>Word language</b><small>${mode === 'questions' ? 'Questions' : 'Words'}: ${langInfo(st.lang).name}</small></div>
+      <div class="seg" translate="no">${LANGS.map((l) => `<button class="${st.lang === l.id ? 'on' : ''}" data-act="setSetting" data-key="lang" data-arg="${l.id}">${langInfo(l.id).flag} ${langInfo(l.id).name}</button>`).join('')}</div></div>
+  </div></section>`;
+
   // Group 3: topics
-  html += `<section class="group"><h3 class="group-title">🗂️ Topics <span class="muted">${st.categories.length} of ${CATEGORIES.length}</span>
+  if (mode !== 'questions') html += `<section class="group"><h3 class="group-title">🗂️ Topics <span class="muted">${st.categories.length} of ${cats.length}</span>
       <span class="group-actions"><button class="btn-link small" data-act="catsAll">All</button><button class="btn-link small" data-act="catsNone">None</button></span></h3>
-    <div class="chips">${CATEGORIES.map((c) => `<button class="chip ${st.categories.includes(c.id) ? 'on' : ''}" data-act="toggleCat" data-arg="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div></section>`;
+    <div class="chips">${cats.map((c) => `<button class="chip ${st.categories.includes(c.id) ? 'on' : ''} ${c.adult ? 'adult' : ''}" data-act="toggleCat" data-arg="${c.id}">${c.icon} ${esc(c.name)}</button>`).join('')}</div></section>`;
 
   // Group 4: timer
   html += `<section class="group"><h3 class="group-title">⏱️ Discussion timer</h3>
@@ -343,6 +412,10 @@ function settingsHTML(st, n, editable) {
     : seg('timer', [[0, 'Off'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [300, '5 min']])}</section>`;
   html += '</div>';
   return html;
+}
+
+function visibleCats(st) {
+  return categoriesFor(st.lang).filter((c) => st.content === 'spicy' || !c.adult);
 }
 
 function rulesSummary(st) {
@@ -353,9 +426,11 @@ function rulesSummary(st) {
   return `<section class="group"><h3 class="group-title">📜 Case rules <span class="muted">set by the host</span></h3>
     <div class="panel tight">
       ${row(st.mode === 'mystery' ? 'Max imposters' : 'Imposters', st.imposters)}
-      ${st.mode !== 'undercover' ? row('Imposter sees', clue) : ''}
-      ${st.mode === 'classic' ? row('Extra roles', roles.length ? roles.map((r) => `${r.icon} ${r.name}`).join(', ') : 'None') : ''}
-      ${row('Topics', st.categories.map((id) => CATEGORIES.find((c) => c.id === id).icon).join(' ') || 'None')}
+      ${!['undercover', 'questions'].includes(st.mode) ? row('Imposter sees', clue) : ''}
+      ${st.mode === 'classic' ? row('Extra roles', roles.length ? roles.map((r) => `${r.icon} ${t(r.name)}`).join(', ') : 'None') : ''}
+      ${st.mode !== 'questions' ? row('Topics', st.categories.map((id) => (CATEGORIES.find((c) => c.id === id) || {}).icon).join(' ') || 'None') : ''}
+      ${row('Content', { family: '👨‍👩‍👧 Family', standard: '🙂 Standard', spicy: '🌶️ Spicy 18+' }[st.content])}
+      ${st.mode === 'draw' ? row('Drawing', `${st.drawRule === 'line' ? '✏️ One line a turn' : '🖌️ Free draw'} · ${st.drawLaps}× round`) : ''}
       ${row('Timer', timer ? `${timer / 60 >= 1 && timer % 60 === 0 ? timer / 60 + ' min' : timer + ' s'}` : 'Off')}
     </div></section>`;
 }
@@ -425,7 +500,8 @@ setInterval(tick, 250);
 function confetti() {
   const box = document.createElement('div');
   box.className = 'confetti';
-  const colors = ['#f3cd7a', '#d9a84e', '#d64541', '#efe6d2', '#5fae7e'];
+  const cs = getComputedStyle(document.body);
+  const colors = ['--gold2', '--gold', '--red', '--ink', '--green'].map((v) => cs.getPropertyValue(v).trim() || '#f3cd7a');
   for (let i = 0; i < 60; i++) {
     const p = document.createElement('i');
     p.style.left = Math.random() * 100 + '%';
@@ -440,18 +516,25 @@ function confetti() {
 }
 
 // Results screen shared by both modes.
-function resultsHTML({ outcome, round, players, accused, points, guess, scoreRows, canOverride, footer }) {
-  const txt = outcomeText(outcome, round);
+function secretsHTML(list, answer) {
+  const items = [...(list || [])];
+  if (answer) items.push({ icon: '✍️', text: `Answered: “${answer}”` });
+  if (!items.length) return '';
+  return `<div class="res-secrets">${items.map((x) => `<span><i>${x.icon}</i>${esc(x.text)}</span>`).join('')}</div>`;
+}
+
+function resultsHTML({ outcome, round, players, accused, points, guess, scoreRows, canOverride, footer, strokes = null, secrets = null, answers = null }) {
+  const txt = outcomeText(outcome, round, t);
   const cls = outcome.type === 'crew' ? 'win' : outcome.type === 'jester' ? 'jest' : 'lose';
-  const totals = Object.fromEntries(scoreRows.map((r) => [r.name, r.score]));
-  const sorted = players.slice().sort((a, b) => (totals[b.name] || 0) - (totals[a.name] || 0));
+  // Imposter side first, then everyone else in seating order.
+  const side = (id) => (['imposter', 'mole', 'accomplice'].includes(round.roles[id]) ? 0 : round.roles[id] === 'jester' ? 1 : 2);
+  const sorted = players.slice().sort((a, b) => side(a.id) - side(b.id));
   const rows = sorted.map((p, i) => `
     <div class="res-row" style="animation-delay:${0.06 * i}s">
       <span class="row-av">${esc(p.avatar || defaultAvatar(players.indexOf(p)))}</span>
       <span class="nm">${esc(p.name)}${accused && accused.includes(p.id) ? ' <span title="Accused">🎯</span>' : ''}</span>
       ${roleTag(round.roles[p.id], round.mode)}
-      <span class="gain">${points && points[p.id] ? '+' + points[p.id] : ''}</span>
-      <span class="total">${totals[p.name] || 0}</span>
+      ${secretsHTML(secrets && secrets[p.id], answers && answers[p.id])}
     </div>`).join('');
   const guessBlock = guess ? `<div class="guess-line">
       Imposter's guess: <b>“${esc(guess.word || 'said out loud')}”</b> ${guess.right ? '✅' : '❌'}
@@ -464,18 +547,64 @@ function resultsHTML({ outcome, round, players, accused, points, guess, scoreRow
       <p class="muted" style="margin:0">${esc(txt.line)}</p>
     </div>
     <div class="word-reveal">
-      <div class="lbl">THE SECRET WORD WAS</div>
-      <div class="w">${esc(round.word)}</div>
-      <div class="small" style="opacity:.75">${esc(round.categoryLabel || '')}</div>
+      <div class="lbl">${round.mode === 'questions' ? 'THE QUESTION WAS' : 'THE SECRET WORD WAS'}</div>
+      <div class="w ${round.mode === 'questions' ? 'q' : ''}" translate="no">${esc(round.word)}</div>
+      ${round.mode !== 'questions' ? `<div class="small" style="opacity:.75">${esc(round.categoryLabel || '')}</div>` : ''}
       ${round.mode === 'undercover' && round.alt ? `<div class="small" style="margin-top:6px">Undercover word: <b>${esc(round.alt)}</b></div>` : ''}
+      ${round.mode === 'questions' && round.alt ? `<div class="small" style="margin-top:6px">The imposter's question: <b>${esc(round.alt)}</b></div>` : ''}
     </div>
     ${guessBlock}
-    <section class="group"><h3 class="group-title">📋 Who was who <span class="muted">🎯 accused</span></h3>
-      <div class="res-head"><span></span><span class="nm"></span><span>Role</span><span class="gain">Round</span><span class="total">Total</span></div>
+    ${round.mode === 'draw' && strokes && strokes.length ? `<section class="group"><h3 class="group-title">🎨 The masterpiece</h3>
+      <div class="res-drawing"><canvas id="res-canvas" width="600" height="800" data-strokes='${esc(JSON.stringify(strokes))}'></canvas></div>
+      <div class="btn-row"><button class="btn btn-ghost small" data-act="resReplay">▶ Replay</button><button class="btn btn-ghost small" data-act="drawSave" data-src="thumb" data-caption="${esc(`${APP_NAME} · ${round.word}`)}">💾 Save picture</button></div></section>` : ''}
+    <section class="group"><h3 class="group-title">📋 Who had what <span class="muted">🎯 accused</span></h3>
       <div class="res-list">${rows}</div>
-      <p class="help" style="margin:8px 2px 0">Points: crew win +1 · imposter side win +2 · Jester +3</p>
     </section>
     <div class="sticky-bottom">${footer}</div>`;
+}
+
+// ---------------------------------------------------------------- story moments
+function showIntro(round, roundNo, nPlayers) {
+  const m = MODE_MAP[round.mode] || MODE_MAP.classic;
+  const imp = round.mode === 'mystery' ? '? imposters' : `${round.count} imposter${round.count === 1 ? '' : 's'}`;
+  caseIntro({
+    fileLabel: theme().file, no: roundNo, intro: theme().intro, modeIcon: m.icon, modeName: m.name,
+    players: `${nPlayers} suspects`, impLine: imp,
+  });
+}
+
+function verdictOf(role, mode) {
+  if (role === 'imposter') return { verdict: 'imposter', label: mode === 'undercover' ? 'Undercover' : 'Imposter' };
+  if (role === 'jester') return { verdict: 'jester', label: 'Jester' };
+  if (role === 'mole' || role === 'accomplice') return { verdict: 'side', label: ROLES[role].name };
+  return { verdict: 'innocent', label: 'Innocent' };
+}
+
+function finaleFor(reason, many) {
+  switch (reason) {
+    case 'caught': return { good: true, title: 'Caught!', line: `…but ${many ? 'they' : 'the imposter'} can still steal the win by guessing the word.` };
+    case 'no-imposters': return { good: true, title: 'No imposters!', line: 'You trusted each other, and you were right.' };
+    case 'framed': return { good: false, title: 'Framed!', line: 'There were no imposters at all…' };
+    case 'jester': return { good: false, title: 'Jester wins!', line: 'That was exactly what they wanted.' };
+    default: return { good: false, title: 'Wrong!', line: `The imposter${many ? 's got' : ' got'} away with it.` };
+  }
+}
+
+/** accused: ids, roles: id->role (may be partial), players: [{id,name,avatar}] */
+function showAccusation({ accused, roles, imposters, players, mode, reason, onDone }) {
+  const find = (id) => players.find((p) => p.id === id) || { name: '?', avatar: '❔' };
+  let headline = 'The group accuses…';
+  let ids = accused;
+  if (!accused.length) {
+    headline = imposters.length ? 'You accused nobody… but the imposters were' : 'You accused nobody…';
+    ids = imposters;
+  }
+  const items = ids.map((id, i) => {
+    const p = find(id);
+    const role = roles ? roles[id] : (imposters.includes(id) ? 'imposter' : 'crew');
+    return { avatar: p.avatar || defaultAvatar(i), name: p.name, ...verdictOf(role, mode) };
+  });
+  accusationReveal({ headline, items, finale: finaleFor(reason, imposters.length > 1), onDone });
 }
 
 // ---------------------------------------------------------------- screens
@@ -500,10 +629,12 @@ const SCREENS = {
       <div class="fx-toggles">
         <button class="fx-btn ${soundEnabled() ? 'on' : ''}" data-act="toggleSound" aria-pressed="${soundEnabled()}">${soundEnabled() ? '🔊 Sounds' : '🔇 Sounds'}</button>
         <button class="fx-btn ${musicEnabled() ? 'on' : ''}" data-act="toggleMusic" aria-pressed="${musicEnabled()}">${musicEnabled() ? '🎵 Music' : '🔇 Music'}</button>
+        <button class="fx-btn on" data-act="themeModal">🎨 ${theme().icon} ${theme().name}</button>
+        <button class="fx-btn on" data-act="langModal" translate="no">🌐 ${langInfo(uiLang).flag} ${langInfo(uiLang).name}</button>
         ${canVibrate() ? `<button class="fx-btn ${vibeEnabled() ? 'on' : ''}" data-act="toggleVibe" aria-pressed="${vibeEnabled()}">${vibeEnabled() ? '📳 Vibration' : '📴 Vibration'}</button>` : ''}
       </div>
       ${offlineBadge()}
-      <p class="center muted small" style="margin-top:auto">3–${MAX_PLAYERS} players · ${CATEGORIES.length} topics · ${CATEGORIES.reduce((s, c) => s + c.words.length, 0)} words</p>`;
+      <p class="center muted small" style="margin-top:auto">3–${MAX_PLAYERS} players · ${categoriesFor(S.settings.lang).length} topics · ${categoriesFor(S.settings.lang).reduce((s, c) => s + c.words.length, 0)} words</p>`;
   },
 
   howto() {
@@ -596,7 +727,7 @@ const SCREENS = {
     const g = S.game;
     const p = g.players[g.idx];
     const next = g.players[g.idx + 1];
-    const card = cardFor(g.round, p.id, (id) => g.players.find((x) => x.id === id).name);
+    const card = cardFor(g.round, p.id, (id) => g.players.find((x) => x.id === id).name, t);
     return `${topbar(`Case file ${g.idx + 1}/${g.players.length}`, { back: 'quit' })}
       <div class="progress-dots">${g.players.map((_, i) => `<i class="${i < g.idx ? 'done' : i === g.idx ? 'cur' : ''}"></i>`).join('')}</div>
       <div class="reveal">
@@ -604,8 +735,9 @@ const SCREENS = {
         ${cardStage(card, p.name, 'local', g.roundNo)}
       </div>
       <div class="sticky-bottom">
+        ${g.round.mode === 'questions' ? `<input id="answer-${g.idx}" class="text-input answer-input" data-input="answer" placeholder="✍️ Your secret answer…" maxlength="60" autocomplete="off" value="${esc(g.answers[p.id] || '')}" />` : ''}
         ${HOLD_BTN}
-        <button class="btn btn-gold" data-act="nextReveal" ${g.seen ? '' : 'disabled'}>${next ? `Done, pass to ${esc(next.name)} →` : '🔎 Start the investigation'}</button>
+        <button class="btn btn-gold" data-act="nextReveal" ${g.seen && (g.round.mode !== 'questions' || g.answers[p.id]) ? '' : 'disabled'}>${next ? `Done, pass to ${esc(next.name)} →` : '🔎 Start the investigation'}</button>
       </div>`;
   },
 
@@ -613,10 +745,10 @@ const SCREENS = {
     const g = S.game;
     const starter = g.players.find((p) => p.id === g.round.starter);
     return `${topbar(`Round ${g.roundNo}`, { back: 'quit', right: musicBtn() })}
-      ${g.blockUsed ? shieldNote(g.players.find((p) => p.id === g.round.protectedId)) : starterBanner(starter.name)}
-      ${seatingTable(g.players, g.round.starter, '↻<br>clockwise')}
+      ${g.round.mode === 'draw' ? (g.blockUsed ? shieldNote(g.players.find((p) => p.id === g.round.protectedId)) : '') + drawPanel() : `${g.blockUsed ? shieldNote(g.players.find((p) => p.id === g.round.protectedId)) : starterBanner(starter.name, false, g.round.mode, g.round.direction)}
+      ${seatingTable(g.players, g.round.starter, dirCenter(g.round.direction), drawOrder(g.round))}`}
       ${timerHTML(g.endsAt, g.round.timer)}
-      <div class="panel">${TIPS}</div>
+      ${g.round.mode === 'questions' ? answersBoard(g.players, g.offline ? null : g.answers, g.qRevealed ? g.round.word : null, { canReveal: 'revealQLocal' }) : g.round.mode === 'draw' ? '' : `<div class="panel">${TIPS}</div>`}
       <button class="btn btn-ghost" data-act="peek">👁️ Forgot your word? Check your card</button>
       <div class="sticky-bottom">
         <button class="btn btn-red" data-act="go" data-arg="vote">🔍 Guess imposter${g.round.count === 1 && g.round.mode !== 'mystery' ? '' : 's'}</button>
@@ -636,8 +768,45 @@ const SCREENS = {
         <p class="muted" style="margin:6px 0 0">${mystery ? 'Tap everyone you suspect, or nobody if you think there are no imposters.' : `Agree as a group, then tap <b>${need}</b> suspect${need > 1 ? 's' : ''}.`}</p>
       </div>
       ${suspectsGrid(g.players, g.sel)}
+      <button class="btn btn-ghost" data-act="startBallot">🗳️ Secret ballot instead: pass the phone, everyone votes in private</button>
       <div class="sticky-bottom">
         <button class="btn btn-red" data-act="accuseLocal" ${ok ? '' : 'disabled'}>⚖️ ${label}</button>
+      </div>`;
+  },
+
+  ballot() {
+    const g = S.game;
+    const b = g.ballot;
+    const p = g.players[b.idx];
+    const need = g.round.count;
+    const mystery = g.round.mode === 'mystery';
+    const ok = mystery || b.sel.length === need;
+    if (!b.open) {
+      return `${topbar(`Secret ballot ${b.idx + 1}/${g.players.length}`, { back: 'go:vote' })}
+        <div class="progress-dots">${g.players.map((_, i) => `<i class="${i < b.idx ? 'done' : i === b.idx ? 'cur' : ''}"></i>`).join('')}</div>
+        <div class="pass-to" style="margin:auto 0"><div class="kicker">Pass the phone to</div><div class="who"><span class="who-av">${esc(av(p, b.idx))}</span> ${esc(p.name)}</div>
+          <p class="muted small">Nobody else look! Your vote stays secret until the tally.</p></div>
+        <div class="sticky-bottom"><button class="btn btn-gold" data-act="ballotOpen">🤫 I'm ${esc(p.name)}: vote in secret</button></div>`;
+    }
+    return `${topbar(`${esc(p.name)}'s secret vote`)}
+      <div class="center"><p class="muted" style="margin:0">${mystery ? 'Tap everyone you suspect, or nobody.' : `Pick <b>${need}</b> suspect${need > 1 ? 's' : ''}.`}</p></div>
+      ${suspectsGrid(g.players.filter((x) => x.id !== p.id), b.sel, { act: 'ballotToggle' })}
+      <div class="sticky-bottom"><button class="btn btn-red" data-act="ballotCast" ${ok ? '' : 'disabled'}>🗳️ ${mystery && !b.sel.length ? 'Vote: no imposters' : 'Cast my secret vote'}</button></div>`;
+  },
+
+  tally() {
+    const g = S.game;
+    const need = g.round.mode === 'mystery' ? null : g.round.count;
+    const top = topFromTally(tallyVotes(g.ballot.votes), g.players.length, need);
+    const pickable = need == null || top.length === need;
+    const names = top.map((id) => g.players.find((p) => p.id === id).name);
+    return `${topbar('The votes are in')}
+      <div class="center"><h1 class="typed" style="font-weight:400;font-size:28px">The tally</h1>
+        ${!pickable ? '<p class="muted small" style="margin:4px 0 0">It\'s a tie! Talk it out, then pick who to accuse.</p>' : ''}</div>
+      ${tallyHTML(g.players, g.ballot.votes, need)}
+      <div class="sticky-bottom">
+        ${pickable ? `<button class="btn btn-red" data-act="accuseTop">⚖️ ${names.length ? `Accuse ${esc(names.join(' & '))}` : 'Accuse no one'}</button>` : ''}
+        <button class="btn ${pickable ? 'btn-ghost' : 'btn-gold'}" data-act="tallyPick">${pickable ? 'Pick someone else' : '⚖️ Choose who to accuse'}</button>
       </div>`;
   },
 
@@ -702,9 +871,11 @@ const SCREENS = {
       guess: g.guess,
       scoreRows,
       canOverride: 'overrideLocal',
+      strokes: g.draw && g.draw.strokes,
+      secrets: Object.fromEntries(g.players.map((p) => [p.id, playerSecrets(r, p.id, (id) => (g.players.find((x) => x.id === id) || {}).name, t)])),
+      answers: r.mode === 'questions' && !g.offline ? g.answers : null,
       footer: `<button class="btn btn-gold" data-act="startLocal">${g.offline ? '🔁 Next case (new round code)' : '🔁 Next case (same players)'}</button>
-        <div class="btn-row"><button class="btn btn-ghost" data-act="go" data-arg="setup">⚙️ Edit setup</button><button class="btn btn-ghost" data-act="home">🏠 Home</button></div>
-        <button class="btn-link small" data-act="resetScores">Reset leaderboard</button>`,
+        <div class="btn-row"><button class="btn btn-ghost" data-act="go" data-arg="setup">⚙️ Edit setup</button><button class="btn btn-ghost" data-act="home">🏠 Home</button></div>`,
     })}`;
   },
 
@@ -726,7 +897,7 @@ const SCREENS = {
     const g = S.game;
     const url = joinUrl(location.origin, g.code, g.players.map((p) => p.name), g.players.map((p) => p.avatar));
     const me = g.mySeat && g.players.find((p) => p.id === g.mySeat);
-    const card = me ? cardFor(g.round, me.id, (id) => g.players.find((x) => x.id === id).name) : null;
+    const card = me ? cardFor(g.round, me.id, (id) => g.players.find((x) => x.id === id).name, t) : null;
     return `${topbar(`Case ${g.roundNo}: game code`, { back: 'quit' })}
       <div class="room-code">
         <div class="lbl">SCAN OR TYPE THIS CODE</div>
@@ -749,7 +920,7 @@ const SCREENS = {
   'off-join'() {
     return `${topbar('Join offline game', { back: 'go:multi' })}
       <p class="center muted" style="margin:0">Type the code shown on the host's phone.</p>
-      <input id="offcode" class="code-input code-long" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <input id="offcode" class="code-input code-long" placeholder="XXXXXX-XXXXXX-XXXXXX" maxlength="20" autocomplete="off" autocapitalize="characters" spellcheck="false" />
       <button class="btn btn-gold" data-act="offJoin">Join →</button>
       <p class="help center">Tip: scanning the host's QR code with your camera also fills in everyone's names.</p>`;
   },
@@ -765,7 +936,7 @@ const SCREENS = {
           <p class="muted small">${G.names ? 'Tap your name.' : 'Tap your seat number, counting clockwise from the host\'s first player.'}</p></div>
         <div class="chips" style="justify-content:center">${players.map((p) => `<button class="chip" data-act="offSeat" data-arg="${p.id}" style="font-size:17px;padding:12px 16px">${esc(p.avatar)} ${esc(p.name)}</button>`).join('')}</div>`;
     } else {
-      const card = cardFor(G.round, me.id, (id) => players.find((x) => x.id === id).name);
+      const card = cardFor(G.round, me.id, (id) => players.find((x) => x.id === id).name, t);
       body = `<div class="reveal">
           <div class="pass-to"><div class="kicker">Case ${G.roundNo} · Agent</div><div class="who"><span class="who-av">${esc(me.avatar)}</span> ${esc(me.name)}</div>
             <button class="btn-link small" data-act="offSeat" data-arg="">Not you?</button></div>
@@ -862,10 +1033,11 @@ const SCREENS = {
         ${cardStage(st.card, me ? me.name : '', 'online', st.roundNo)}
       </div>
       <div class="sticky-bottom">
+        ${st.round.mode === 'questions' ? (ready ? `<p class="center muted" style="margin:0">Your answer: <b>“${esc(st.myAnswer || '')}”</b></p>` : `<input id="oanswer" class="text-input answer-input" data-input="answer" placeholder="✍️ Your secret answer…" maxlength="60" autocomplete="off" value="${esc(S.on.answer || '')}" />`) : ''}
         ${ready ? '' : HOLD_BTN}
         <div class="who-list">${inRound.map((p) => `<span class="${st.ready.includes(p.id) ? 'ok' : ''}">${st.ready.includes(p.id) ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div>
         ${ready ? '<button class="btn btn-ghost" disabled>Waiting for the others…</button>'
-          : `<button class="btn btn-gold" data-act="oReady" ${seen ? '' : 'disabled'}>👍 Got it</button>`}
+          : `<button class="btn btn-gold" data-act="oReady" ${seen && (st.round.mode !== 'questions' || (S.on.answer || '').trim()) ? '' : 'disabled'}>${st.round.mode === 'questions' ? '📨 Lock in my answer' : '👍 Got it'}</button>`}
         ${host ? '<button class="btn-link small" data-act="oSend" data-arg="skipReveal">Skip waiting and start the discussion</button>' : ''}
       </div>`;
   },
@@ -877,10 +1049,10 @@ const SCREENS = {
     const starter = st.players.find((p) => p.id === st.round.starter) || { name: '?' };
     const hostP = st.players.find((p) => p.id === st.hostId);
     return `${topbar(`Round ${st.roundNo}`, { back: 'oLeave', right: musicBtn() })}
-      ${st.blocked ? shieldNote(st.players.find((p) => p.id === st.blocked)) : starterBanner(starter.name, starter.id === st.you)}
-      ${seatingTable(inRound, st.round.starter, '↻<br>clockwise')}
+      ${st.round.mode === 'draw' ? (st.blocked ? shieldNote(st.players.find((p) => p.id === st.blocked)) : '') + drawPanel() : `${st.blocked ? shieldNote(st.players.find((p) => p.id === st.blocked)) : starterBanner(starter.name, starter.id === st.you, st.round.mode, st.round.direction)}
+      ${seatingTable(inRound, st.round.starter, dirCenter(st.round.direction), drawOrder({ ...st.round, playerIds: inRound.map((p) => p.id) }))}`}
       ${timerHTML(st.endsAt, st.round.timer, st.skew)}
-      <div class="panel">${TIPS}</div>
+      ${st.round.mode === 'questions' ? answersBoard(inRound, st.answers, st.question, { canReveal: host ? 'oRevealQ' : null }) : st.round.mode === 'draw' ? '' : `<div class="panel">${TIPS}</div>`}
       ${st.card ? '<button class="btn btn-ghost" data-act="peekSelf">👁️ Check my card again</button>' : ''}
       <div class="sticky-bottom">
         ${host ? `<button class="btn btn-red" data-act="oSend" data-arg="callVote">🔍 Guess imposter${st.round.voteCount === 1 ? '' : 's'}: start the vote</button>`
@@ -894,21 +1066,37 @@ const SCREENS = {
     const inRound = st.players.filter((p) => st.round.playerIds.includes(p.id));
     const need = st.round.voteCount;
     const mystery = need == null;
-    const tally = tallyVotes(st.votes);
     const k = S.on.sel.length;
     const canVote = !!st.card;
     const ok = mystery || k === need;
     const voted = !!st.myVote;
+    const nVoted = inRound.filter((p) => st.voted.includes(p.id)).length;
     return `${topbar('The vote', { back: host ? 'oBackDiscuss' : null, right: statusPill() })}
       <div class="center">
         <h1 class="typed" style="font-weight:400;font-size:28px">Who's the imposter?</h1>
-        <p class="muted" style="margin:6px 0 0">${mystery ? 'Tap everyone you suspect, or nobody.' : `Pick <b>${need}</b> suspect${need > 1 ? 's' : ''}.`} Votes are public.</p>
+        <p class="muted" style="margin:6px 0 0">${mystery ? 'Tap everyone you suspect, or nobody.' : `Pick <b>${need}</b> suspect${need > 1 ? 's' : ''}.`} 🤫 Your vote is secret until everyone has voted.</p>
       </div>
-      ${suspectsGrid(inRound, S.on.sel, { act: canVote ? 'oToggle' : 'noop', tally })}
+      ${suspectsGrid(inRound.filter((p) => p.id !== st.you), S.on.sel, { act: canVote ? 'oToggle' : 'noop' })}
       <div class="who-list">${inRound.map((p) => `<span class="${st.voted.includes(p.id) ? 'ok' : ''}">${st.voted.includes(p.id) ? '✓ ' : ''}${esc(p.name)}</span>`).join('')}</div>
       <div class="sticky-bottom">
         ${canVote ? `<button class="btn ${voted ? 'btn-ghost' : 'btn-gold'}" data-act="oVote" ${ok ? '' : 'disabled'}>${voted ? '🔄 Update my vote' : mystery && !k ? '🗳️ Vote: no imposters' : '🗳️ Lock in my vote'}</button>` : ''}
-        ${host ? '<button class="btn btn-red" data-act="oAccuseModal">⚖️ Make the final accusation</button>' : '<p class="center muted small" style="margin:0">The host makes the final accusation once everyone has voted.</p>'}
+        ${host ? `<button class="btn-link small" data-act="oSend" data-arg="revealVotes">Reveal the votes now (${nVoted}/${inRound.length} voted)</button>` : '<p class="center muted small" style="margin:0">The votes are revealed once everyone has voted.</p>'}
+      </div>`;
+  },
+
+  'o-tally'() {
+    const st = S.on.state;
+    const host = st.hostId === st.you;
+    const inRound = st.players.filter((p) => st.round.playerIds.includes(p.id));
+    const top = topVoted(st);
+    const names = top.map((id) => (inRound.find((p) => p.id === id) || {}).name).filter(Boolean);
+    return `${topbar('The votes are in', { right: statusPill() })}
+      <div class="center"><h1 class="typed" style="font-weight:400;font-size:28px">The tally</h1></div>
+      ${tallyHTML(inRound, st.votes, st.round.voteCount)}
+      <div class="sticky-bottom">
+        ${host ? `<button class="btn btn-red" data-act="oAccuseModal">⚖️ ${names.length ? `Accuse ${esc(names.join(' & '))}` : 'Make the final accusation'}</button>
+          <button class="btn-link small" data-act="oBackDiscuss">↩ Back to the discussion</button>`
+          : `<p class="center muted small" style="margin:0">${esc((st.players.find((p) => p.id === st.hostId) || {}).name || 'The host')} makes the final accusation.</p>`}
       </div>`;
   },
 
@@ -949,6 +1137,9 @@ const SCREENS = {
       guess: st.guess,
       scoreRows,
       canOverride: host ? 'oOverride' : null,
+      strokes: st.draw && st.draw.strokes,
+      secrets: st.secrets,
+      answers: st.answers,
       footer: host
         ? `<button class="btn btn-gold" data-act="oSend" data-arg="again">🔁 Next case</button>
            <button class="btn btn-ghost" data-act="oSend" data-arg="lobby">⚙️ Back to lobby (change settings)</button>`
@@ -957,16 +1148,153 @@ const SCREENS = {
   },
 };
 
+function answersBoard(players, answers, question, { canReveal = null } = {}) {
+  const rows = players.map((p, i) => `<div class="ans-row" style="animation-delay:${0.08 * i}s"><span class="row-av">${esc(av(p, i))}</span><span class="nm">${esc(p.name)}</span><span class="ans">${answers && answers[p.id] ? `“${esc(answers[p.id])}”` : '<i class="muted">said out loud</i>'}</span></div>`).join('');
+  const q = question
+    ? `<div class="q-reveal"><div class="lbl">THE REAL QUESTION</div><div class="q">${esc(question)}</div><p class="small">One answer doesn't fit… who got a different question?</p></div>`
+    : canReveal ? `<button class="btn btn-gold" data-act="${canReveal}">👁️ Reveal the real question</button>`
+      : '<p class="center muted small" style="margin:0">The host will reveal the real question.</p>';
+  return `<section class="group"><h3 class="group-title">💬 The answers</h3><div class="ans-list">${rows}</div></section>${q}`;
+}
+
+// ---------------------------------------------------------------- draw mode
+let board = null;
+let boardKey = null;
+function getBoard(key) {
+  if (!board || boardKey !== key) {
+    boardKey = key;
+    board = new DrawBoard({
+      onStroke: (stroke) => (S.screen === 'online' ? onlineStroke(stroke) : localStroke(stroke)),
+      onInk: (stroke) => { if (S.screen === 'online') S.on.client.send({ t: 'ink', stroke: { pts: stroke.pts, w: stroke.w } }); },
+      onIdle: () => { if (pendingRender) { pendingRender = false; render(); } },
+    });
+  }
+  return board;
+}
+
+/** Everything a draw screen needs, for either game type. */
+function drawCtx() {
+  if (S.screen === 'online') {
+    const st = S.on.state;
+    const players = st.players.filter((p) => st.round.playerIds.includes(p.id));
+    const d = st.draw || { strokes: [], turn: 0, done: false };
+    return {
+      key: 'o' + st.round.id, online: true, players, strokes: d.strokes, turn: d, rule: st.round.drawRule,
+      me: st.you, canDraw: !d.done && d.pid === st.you, colorOf: (pid) => inkFor(st.round.playerIds.indexOf(pid)),
+      host: st.hostId === st.you, curtain: false,
+    };
+  }
+  const g = S.game;
+  const d = g.draw;
+  const t = drawTurn(g.round, d.turn);
+  return {
+    key: 'l' + g.round.id, online: false, players: g.players, strokes: d.strokes, turn: t, rule: g.round.drawRule,
+    me: t.pid, canDraw: !t.done, colorOf: (pid) => inkFor(g.round.playerIds.indexOf(pid)), host: true, curtain: d.curtain && !t.done,
+  };
+}
+
+function drawPanel() {
+  const c = drawCtx();
+  const t = c.turn;
+  const who = c.players.find((p) => p.id === t.pid);
+  const i = who ? c.players.indexOf(who) : 0;
+  const mine = c.online ? t.pid === c.me : true;
+  const myLast = c.strokes.length && c.strokes[c.strokes.length - 1];
+  const turnNo = c.online ? t.turn : S.game.draw.turn;
+  const canUndo = !!myLast && (c.online
+    ? myLast.p === c.me && myLast.t === (c.rule === 'line' ? turnNo - 1 : turnNo)
+    : (c.rule === 'line' ? S.game.draw.curtain || (t.done && myLast.t === turnNo - 1) : myLast.t === turnNo));
+  const status = t.done
+    ? '<div class="turn-pill done">🎨 Masterpiece finished! Time to find the imposter.</div>'
+    : `<div class="turn-pill ${mine && c.online ? 'mine' : ''}" style="--ink:${c.colorOf(t.pid)}"><span class="ink-dot"></span><span>${c.online && mine ? '<b>Your turn!</b>' : `<b>${esc(who ? who.name : '?')}</b>'s turn`}${c.rule === 'line' ? ' · one line' : ''}</span><span class="lap">Lap ${t.lap}/${t.laps}</span></div>`;
+  const sizes = ['S', 'M', 'L'].map((k) => `<button class="tool ${board && board.size === k ? 'on' : ''}" data-act="brush" data-arg="${k}" aria-label="Brush ${k}"><i style="width:${{ S: 5, M: 9, L: 15 }[k]}px;height:${{ S: 5, M: 9, L: 15 }[k]}px"></i></button>`).join('');
+  const legend = c.players.map((p, k) => `<button class="legend-chip ${board && board.highlightId === p.id ? 'on' : ''}" data-act="highlight" data-arg="${p.id}" style="--ink:${c.colorOf(p.id)}"><span class="ink-dot"></span>${esc(av(p, k))} ${esc(p.name)}</button>`).join('');
+  return `${status}
+    <div class="toolbar">
+      <div class="tool-group">${sizes}</div>
+      <button class="tool wide" data-act="drawUndo" ${canUndo ? '' : 'disabled'}>↶ Undo</button>
+      ${c.rule === 'free' && !t.done ? `<button class="tool wide gold" data-act="drawDone" ${(c.online ? mine : true) ? '' : 'disabled'}>✅ Done</button>` : ''}
+      <button class="tool" data-act="drawReplay" aria-label="Replay">▶</button>
+      <button class="tool" data-act="drawFull" aria-label="Full screen">⛶</button>
+      <button class="tool" data-act="drawSave" aria-label="Save picture">💾</button>
+    </div>
+    <div id="board-slot" class="board-slot"></div>
+    <div class="legend"><span class="muted small">Tap a name to see only their lines:</span>${legend}</div>
+    ${c.online && c.host && !t.done && !mine ? '<button class="btn-link small" data-act="drawSkip">Skip this player\'s turn</button>' : ''}`;
+}
+
+function resStrokes() {
+  const c = document.getElementById('res-canvas');
+  try { return c ? JSON.parse(c.dataset.strokes) : null; } catch { return null; }
+}
+function resultsBoardPNG(caption) {
+  const strokes = resStrokes();
+  if (!strokes) return null;
+  const b = new DrawBoard({});
+  b.strokes = strokes;
+  return b.toPNG(caption);
+}
+
+function mountBoard() {
+  const rc = document.getElementById('res-canvas');
+  if (rc && !rc.dataset.painted) { rc.dataset.painted = '1'; paint(rc, resStrokes() || []); }
+  const slot = document.getElementById('board-slot');
+  if (!slot) return;
+  const c = drawCtx();
+  const b = getBoard(c.key);
+  const next = c.players.find((p) => p.id === c.turn.pid);
+  b.update({
+    strokes: c.strokes,
+    canDraw: c.canDraw,
+    color: c.colorOf(c.turn.pid),
+    me: c.online ? c.me : c.turn.pid,
+    curtain: c.curtain && next ? `<div class="curtain-card"><div class="kicker">${t('Pass the phone to')}</div><div class="who" translate="no">${esc(av(next, c.players.indexOf(next)))} ${esc(next.name)}</div><button class="btn btn-gold" data-act="drawGo">✏️ ${t("I'm ready: my turn")}</button></div>` : null,
+  });
+  b.mount(slot);
+  if (uiLang !== 'en') translateDOM(slot, uiLang);
+}
+
+function localStroke(stroke) {
+  const g = S.game;
+  const d = g.draw;
+  stroke.p = drawTurn(g.round, d.turn).pid;
+  stroke.c = inkFor(g.round.playerIds.indexOf(stroke.p));
+  stroke.t = d.turn;
+  d.strokes.push(stroke);
+  play.tap();
+  if (g.round.drawRule === 'line') endLocalTurn();
+  else render();
+}
+function endLocalTurn() {
+  const g = S.game;
+  g.draw.turn += 1;
+  const t = drawTurn(g.round, g.draw.turn);
+  g.draw.curtain = !t.done;
+  if (t.done) { play.caught(); vibrate([40, 40, 80]); } else { play.next(); vibrate(20); }
+  render();
+}
+function onlineStroke(stroke) {
+  S.on.client.send({ t: 'stroke', stroke: { pts: stroke.pts, w: stroke.w } });
+  play.tap();
+}
+
 function musicBtn() {
   return `<button class="icon-btn" data-act="toggleMusic" aria-label="${musicEnabled() ? 'Mute music' : 'Play music'}">${musicEnabled() ? '🎵' : '🔇'}</button>`;
 }
 
-function starterBanner(name, isYou = false) {
+function dirWord(dir) { return dir === -1 ? 'anticlockwise ↺' : 'clockwise ↻'; }
+function dirCenter(dir) { return dir === -1 ? '↺<br>anticlockwise' : '↻<br>clockwise'; }
+
+function starterBanner(name, isYou = false, mode = 'classic', dir = 1) {
+  const sub = {
+    questions: 'Look at everyone\'s answers, then start the debate. Who answered a <b>different question</b>?',
+    draw: `Add your line to the drawing, then pass it on <b>${dirWord(dir)}</b>`,
+  }[mode] || `Say your word, then pass it on <b>${dirWord(dir)}</b> around the table. Follow the numbers.`;
   return `<div class="starter-banner">
     <div class="kicker">The investigation begins</div>
-    <div class="starter-mic">🎙️</div>
-    <div class="starter-name">${isYou ? 'You go first!' : `${esc(name)} goes first`}</div>
-    <div class="starter-sub">Say your word, then pass it on <b>clockwise ↻</b> around the table</div>
+    <div class="starter-mic">${mode === 'draw' ? '✏️' : mode === 'questions' ? '💬' : '🎙️'}</div>
+    <div class="starter-name">${isYou ? (mode === 'questions' ? 'You start the debate!' : 'You go first!') : mode === 'questions' ? `${esc(name)} starts the debate` : `${esc(name)} goes first`}</div>
+    <div class="starter-sub">${sub}</div>
   </div>`;
 }
 
@@ -989,6 +1317,38 @@ function statusPill() {
   return `<span class="status-pill"><span class="dot off"></span>${s === 'reconnecting' ? 'Offline' : '…'}</span>`;
 }
 
+/** Animated tally board: voter faces fly onto each suspect one at a time. */
+function tallyHTML(players, votes, need) {
+  const tally = tallyVotes(votes);
+  const order = Object.keys(votes || {});
+  const top = new Set(topFromTally(tally, order.length, need));
+  let k = 0;
+  const chipsFor = {};
+  order.forEach((voter) => (votes[voter] || []).forEach((target) => {
+    const v = players.find((p) => p.id === voter);
+    (chipsFor[target] ||= []).push(`<span class="vchip" style="animation-delay:${0.5 + 0.45 * k++}s" title="${esc(v ? v.name : '')}">${esc(v ? v.avatar || '🙂' : '🙂')}</span>`);
+  }));
+  const done = 0.5 + 0.45 * k + 0.3;
+  const sorted = players.slice().sort((a, b) => (tally[b.id] || 0) - (tally[a.id] || 0));
+  return `<div class="tally" data-votes="${k}">${sorted.map((p, i) => `
+    <div class="tally-row ${top.has(p.id) ? 'top' : ''}" style="--done:${done}s">
+      <span class="row-av">${esc(av(p, i))}</span>
+      <span class="nm">${esc(p.name)}</span>
+      <span class="vchips">${(chipsFor[p.id] || []).join('')}</span>
+      <span class="tally-n" style="animation-delay:${done}s">${tally[p.id] || 0}</span>
+      ${top.has(p.id) ? `<span class="tally-stamp" style="animation-delay:${done + 0.2}s">MOST VOTES</span>` : ''}
+    </div>`).join('')}</div>`;
+}
+
+function topFromTally(tally, voters, need) {
+  const ids = Object.keys(tally).sort((a, b) => tally[b] - tally[a]);
+  if (need == null) return ids.filter((id) => tally[id] > (voters || 1) / 2);
+  if (!ids.length) return [];
+  // Include everyone tied with the last place that makes the cut.
+  const cut = tally[ids[Math.min(need, ids.length) - 1]];
+  return ids.filter((id) => tally[id] >= cut && tally[id] > 0);
+}
+
 function tallyVotes(votes) {
   const t = {};
   for (const arr of Object.values(votes || {})) for (const id of arr) t[id] = (t[id] || 0) + 1;
@@ -997,13 +1357,9 @@ function tallyVotes(votes) {
 
 function topVoted(st) {
   const tally = tallyVotes(st.votes);
-  const ids = Object.keys(tally).sort((a, b) => tally[b] - tally[a]);
   const need = st.round.voteCount;
-  if (need == null) {
-    const voters = Object.keys(st.votes).length || 1;
-    return ids.filter((id) => tally[id] > voters / 2);
-  }
-  return ids.slice(0, need);
+  const top = topFromTally(tally, Object.keys(st.votes || {}).length, need);
+  return need == null ? top : top.slice(0, need);
 }
 
 function qrSVG(text) {
@@ -1048,7 +1404,7 @@ function modalHTML() {
         <div class="chips">${g.players.map((p) => `<button class="chip" data-act="peekWho" data-arg="${p.id}">${esc(p.name)}</button>`).join('')}</div>`;
     } else {
       const p = g.players.find((x) => x.id === m.who);
-      body = `<div class="reveal">${cardStage(cardFor(g.round, p.id, (id) => g.players.find((x) => x.id === id).name), p.name, '', g.roundNo)}${HOLD_BTN}</div>`;
+      body = `<div class="reveal">${cardStage(cardFor(g.round, p.id, (id) => g.players.find((x) => x.id === id).name, t), p.name, '', g.roundNo)}${HOLD_BTN}</div>`;
     }
   } else if (m.type === 'peekSelf') {
     const st = S.on.state;
@@ -1063,13 +1419,25 @@ function modalHTML() {
     const ok = need == null || m.sel.length === need;
     body = `<h2 class="typed" style="font-weight:400">Final accusation</h2>
       <p class="muted small" style="margin:0">Pre-selected from the votes. Adjust if the group agrees on someone else.${need ? ` Pick ${need}.` : ' Pick none if you think there are no imposters.'}</p>
-      ${suspectsGrid(inRound, m.sel, { act: 'accuseToggle', tally: tallyVotes(st.votes) })}
+      ${suspectsGrid(inRound, m.sel, { act: 'accuseToggle', tally: st.votes ? tallyVotes(st.votes) : null })}
       <button class="btn btn-red" data-act="oAccuse" ${ok ? '' : 'disabled'}>⚖️ Accuse${m.sel.length ? '' : ' no one'}</button>`;
   } else if (m.type === 'avatar') {
     const current = m.target === 'me' ? (S.myAvatar || AVATARS[0]) : avatarAt(+m.target);
     const who = m.target === 'me' ? 'yourself' : (S.names[+m.target] || '').trim() || `seat ${+m.target + 1}`;
     body = `<h2 class="typed" style="font-weight:400">Pick a character for ${esc(who)}</h2>
       <div class="av-grid">${AVATARS.map((a) => `<button class="av-pick ${a === current ? 'on' : ''}" data-act="setAvatar" data-arg="${a}">${a}</button>`).join('')}</div>`;
+  } else if (m.type === 'theme') {
+    body = `<h2 class="typed" style="font-weight:400">Pick a theme</h2>
+      <p class="muted small" style="margin:0">Changes the colours, fonts, background and music.</p>
+      <div class="theme-grid">${THEMES.map((t) => `
+        <button class="theme-card ${t.id === themeId ? 'on' : ''}" data-act="setTheme" data-arg="${t.id}" style="background:linear-gradient(160deg, ${t.swatch[0]}, ${t.swatch[0]}ee);color:${t.swatch[2]}">
+          <span class="th-icon">${t.icon}</span><b>${t.name}</b><small>${t.sub}</small>
+          <span class="sw">${t.swatch.map((c) => `<i style="background:${c}"></i>`).join('')}</span>
+        </button>`).join('')}</div>`;
+  } else if (m.type === 'lang') {
+    body = `<h2 class="typed" style="font-weight:400">Pick a language</h2>
+      <p class="muted small" style="margin:0">Menus and buttons. Word lists are chosen in the case rules.</p>
+      <div class="lang-list">${UI_LANGS.map((l) => `<button class="home-card ${l.id === uiLang ? 'primary' : ''}" data-act="setLang" data-arg="${l.id}" translate="no"><div class="emoji">${l.flag}</div><div><b>${l.name}</b></div>${l.id === uiLang ? '<span class="chev">✓</span>' : ''}</button>`).join('')}</div>`;
   } else if (m.type === 'ios') {
     body = `<h2 class="typed" style="font-weight:400">Add to Home Screen</h2>
       <ol class="tips" style="list-style:decimal;padding-left:20px">
@@ -1122,6 +1490,7 @@ function startLocal() {
   store.set('names', S.names);
   S.game = {
     players, round, idx: 0, seen: false, sel: [], accused: [], outcome: null, guess: null, points: null, endsAt: null,
+    answers: {}, qRevealed: false, draw: { strokes: [], turn: 0, curtain: true },
     roundNo: (S.game ? S.game.roundNo : 0) + 1,
     offline,
     seed,
@@ -1134,6 +1503,7 @@ function startLocal() {
   }
   keepAwake();
   go(offline ? 'off-host' : 'reveal');
+  showIntro(round, S.game.roundNo, players.length);
 }
 
 function finishLocal(outcome) {
@@ -1146,6 +1516,12 @@ function finishLocal(outcome) {
   }
   store.set('scores', S.scores);
   go('results');
+}
+
+function localGuessReveal() {
+  const g = S.game;
+  const names = g.accused.map((id) => g.players.find((p) => p.id === id).name).join(' & ');
+  guessReveal({ who: `${names} guesses…`, word: g.guess.word, right: g.guess.right, secret: g.round.word, onDone: () => render() });
 }
 
 function undoLocalPoints() {
@@ -1169,8 +1545,10 @@ function startOnline(code, name, mode) {
     onState(st) {
       if (S.on !== on) return;
       const phaseKey = st.phase + ':' + (st.round ? st.round.id : '');
+      if (phaseKey !== on.lastPhaseKey && on.state) onlineStory(on.state, st);
       if (phaseKey !== on.lastPhaseKey) {
         on.sel = st.myVote ? st.myVote.slice() : [];
+        if (st.phase === 'reveal') on.answer = '';
         if (on.lastPhaseKey && S.modal && S.modal.type !== 'mode') S.modal = null;
         if (st.phase === 'reveal') vibrate(30);
         on.lastPhaseKey = phaseKey;
@@ -1190,12 +1568,28 @@ function startOnline(code, name, mode) {
       toast(msg);
       if (fatal && S.on === on) { S.on = null; history.replaceState(null, '', '/'); go('online-menu'); }
     },
+    onInk(pid, stroke) { if (S.on === on && board && boardKey === 'o' + (on.state && on.state.round && on.state.round.id)) board.ink(pid, stroke); },
     onKicked() { toast('You were removed from the room.'); S.on = null; history.replaceState(null, '', '/'); go('home'); },
   });
   history.replaceState(null, '', `/?room=${code}`);
   S.screen = 'online';
   S.modal = null;
   render();
+}
+
+function onlineStory(prev, st) {
+  const players = st.players;
+  const r = st.round;
+  if (!r) return;
+  if (st.phase === 'reveal' && (!prev.round || prev.round.id !== r.id)) {
+    showIntro({ mode: r.mode, count: r.voteCount ?? 0 }, st.roundNo, r.playerIds.length);
+  } else if (['vote', 'tally'].includes(prev.phase) && ['guess', 'results'].includes(st.phase) && st.accused) {
+    const reason = st.phase === 'guess' ? 'caught' : st.outcome && st.outcome.reason;
+    showAccusation({ accused: st.accused, roles: r.roles, imposters: r.imposters || [], players, mode: r.mode, reason, onDone: () => render() });
+  } else if (prev.phase === 'guess' && st.phase === 'results' && st.guess) {
+    const who = (players.find((p) => p.id === st.guess.by) || { name: '?' }).name;
+    guessReveal({ who: `${who} guesses…`, word: st.guess.word, right: st.guess.right, secret: r.word, onDone: () => render() });
+  }
 }
 
 function leaveOnline() {
@@ -1227,7 +1621,7 @@ const A = {
   noop() {},
   go(el) { go(el.dataset.arg); },
   home() { S.game = null; go('home'); },
-  quit() { if (confirm('End this case and go home?')) { S.game = null; go('home'); } },
+  quit() { if (ask('End this case and go home?')) { S.game = null; go('home'); } },
   closeModal() { S.modal = null; render(); },
 
   playLocal() { S.flow = 'local'; go('mode'); },
@@ -1239,6 +1633,24 @@ const A = {
     toast(musicEnabled() ? '🎵 Music on (plays during the discussion)' : '🔇 Music off');
   },
   toggleVibe() { setVibe(!vibeEnabled()); render(); },
+  themeModal() { S.modal = { type: 'theme' }; render(); },
+  langModal() { S.modal = { type: 'lang' }; render(); },
+  setLang(el) {
+    const l = el.dataset.arg;
+    const prev = uiLang;
+    setUiLang(l);
+    // Words follow the menus unless the player picked a different word language.
+    if (S.settings.lang === prev && LANGS.some((x) => x.id === l)) { S.settings = normalizeSettings({ ...S.settings, lang: l }); saveSettings(); }
+    if (S.on && S.on.client) S.on.client.send({ t: 'lang', lang: l });
+    S.modal = null;
+    render();
+  },
+  setTheme(el) {
+    applyTheme(el.dataset.arg);
+    vibrate(15);
+    render();
+    if (!MUSIC_SCREENS.has(currentScreen())) previewMusic(5);
+  },
   playOnline() {
     if (!navigator.onLine) toast("📴 You look offline. Online rooms need internet, so try an offline game.");
     go('online-menu');
@@ -1315,7 +1727,8 @@ const A = {
     const cats = curSettings().categories;
     updateSettings({ categories: cats.includes(id) ? cats.filter((c) => c !== id) : [...cats, id] });
   },
-  catsAll() { updateSettings({ categories: CATEGORIES.map((c) => c.id) }); },
+  catsAll() { updateSettings({ categories: visibleCats(curSettings()).map((c) => c.id) }); },
+  lapsDelta(el) { updateSettings({ drawLaps: curSettings().drawLaps + +el.dataset.arg }); },
   catsNone() { updateSettings({ categories: [] }); },
   startLocal() { startLocal(); },
 
@@ -1323,6 +1736,7 @@ const A = {
   nextReveal() {
     const g = S.game;
     if (!g.seen) return;
+    if (g.round.mode === 'questions' && !g.answers[g.players[g.idx].id]) { toast('Type your answer first'); return; }
     if (g.idx < g.players.length - 1) {
       g.idx += 1;
       g.seen = false;
@@ -1334,6 +1748,72 @@ const A = {
     }
   },
   peek() { S.modal = { type: 'peek', who: null }; render(); },
+  brush(el) { board?.setSize(el.dataset.arg); render(); },
+  highlight(el) { board?.setHighlight(el.dataset.arg); render(); },
+  drawGo() { S.game.draw.curtain = false; vibrate(15); render(); },
+  drawUndo() {
+    if (S.screen === 'online') { S.on.client.send({ t: 'undo' }); return; }
+    const g = S.game;
+    const d = g.draw;
+    if (!d.strokes.length) return;
+    if (g.round.drawRule === 'line' && (d.curtain || drawTurn(g.round, d.turn).done)) { d.strokes.pop(); d.turn -= 1; d.curtain = false; }
+    else if (d.strokes[d.strokes.length - 1].p === drawTurn(g.round, d.turn).pid) d.strokes.pop();
+    render();
+  },
+  drawDone() {
+    if (S.screen === 'online') { S.on.client.send({ t: 'pass' }); return; }
+    endLocalTurn();
+  },
+  drawSkip() { if (ask('Skip this player\'s turn?')) S.on.client.send({ t: 'pass' }); },
+  drawReplay() { board?.replay(); },
+  resReplay() {
+    const c = document.getElementById('res-canvas');
+    const strokes = resStrokes();
+    if (!c || !strokes) return;
+    const total = strokes.reduce((n, x) => n + x.pts.length, 0);
+    const per = Math.max(1, Math.ceil(total / 240));
+    let i = 0;
+    let k = 0;
+    const step = () => {
+      k += per;
+      while (i < strokes.length && k > strokes[i].pts.length) { k -= strokes[i].pts.length; i += 1; }
+      if (i >= strokes.length) { paint(c, strokes); return; }
+      paint(c, strokes, { upto: i + 1, partial: k });
+      requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  },
+  drawFull() {
+    const el = board && board.el;
+    if (!el) return;
+    el.classList.toggle('full');
+    document.body.classList.toggle('board-full', el.classList.contains('full'));
+    if (el.classList.contains('full') && !el.querySelector('.board-exit')) {
+      const x = document.createElement('button');
+      x.className = 'board-exit';
+      x.textContent = '✕';
+      x.dataset.act = 'drawFull';
+      el.appendChild(x);
+    }
+    setTimeout(() => board.resize(), 50);
+  },
+  async drawSave(el) {
+    const caption = el && el.dataset.caption ? el.dataset.caption : `${APP_NAME} · ${new Date().toLocaleDateString()}`;
+    const url = (el && el.dataset.src === 'thumb' ? resultsBoardPNG(caption) : board?.toPNG(caption));
+    if (!url) return;
+    try {
+      const blob = await (await fetch(url)).blob();
+      const file = new File([blob], 'alibi-drawing.png', { type: 'image/png' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: APP_NAME }); return; }
+    } catch { /* fall back to download */ }
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'alibi-drawing.png';
+    a.click();
+    toast('🖼️ Picture saved');
+  },
+  revealQLocal() { S.game.qRevealed = true; play.caught(); vibrate(40); render(); },
+  oRevealQ() { S.on.client.send({ t: 'revealQuestion' }); },
   peekWho(el) { S.modal = { type: 'peek', who: el.dataset.arg }; render(); },
   toggleSuspect(el) {
     const g = S.game;
@@ -1357,6 +1837,45 @@ const A = {
     g.accused = g.sel.slice();
     if (res.type === 'guess') go('verdict');
     else finishLocal(res);
+    showAccusation({ accused: g.accused, roles: g.round.roles, imposters: g.round.imposters, players: g.players, mode: g.round.mode, reason: res.reason, onDone: () => render() });
+  },
+  startBallot() {
+    const g = S.game;
+    g.ballot = { idx: 0, open: false, sel: [], votes: {} };
+    go('ballot');
+  },
+  ballotOpen() { S.game.ballot.open = true; vibrate(20); render(); },
+  ballotToggle(el) {
+    const g = S.game;
+    const b = g.ballot;
+    const id = el.dataset.arg;
+    if (b.sel.includes(id)) b.sel = b.sel.filter((x) => x !== id);
+    else {
+      if (g.round.mode !== 'mystery' && b.sel.length >= g.round.count) b.sel.shift();
+      b.sel.push(id);
+    }
+    render();
+  },
+  ballotCast() {
+    const g = S.game;
+    const b = g.ballot;
+    b.votes[g.players[b.idx].id] = b.sel.slice();
+    b.sel = [];
+    b.open = false;
+    if (b.idx < g.players.length - 1) { b.idx += 1; lastScreen = null; render(); } else go('tally');
+  },
+  accuseTop() {
+    const g = S.game;
+    const need = g.round.mode === 'mystery' ? null : g.round.count;
+    g.sel = topFromTally(tallyVotes(g.ballot.votes), g.players.length, need);
+    A.accuseLocal();
+  },
+  tallyPick() {
+    const g = S.game;
+    const need = g.round.mode === 'mystery' ? null : g.round.count;
+    const top = topFromTally(tallyVotes(g.ballot.votes), g.players.length, need);
+    g.sel = need == null ? top : top.slice(0, need);
+    go('vote');
   },
   submitGuessLocal() {
     const el = document.getElementById('guess');
@@ -1365,11 +1884,13 @@ const A = {
     const right = checkGuess(word, S.game.round.word);
     S.game.guess = { word, right };
     finishLocal(finalOutcomeAfterGuess(right));
+    localGuessReveal();
   },
   judgeLocal(el) {
     const right = el.dataset.arg === '1';
     S.game.guess = { word: '', right };
     finishLocal(finalOutcomeAfterGuess(right));
+    localGuessReveal();
   },
   overrideLocal(el) {
     const right = el.dataset.arg === '1';
@@ -1378,7 +1899,7 @@ const A = {
     finishLocal(finalOutcomeAfterGuess(right));
   },
   resetScores() {
-    if (!confirm('Reset the leaderboard?')) return;
+    if (!ask('Reset the leaderboard?')) return;
     S.scores = {};
     store.set('scores', S.scores);
     render();
@@ -1427,7 +1948,7 @@ const A = {
   },
   offSeat(el) {
     const id = el.dataset.arg || null;
-    if (!id && !confirm('Pick a different player? Only do this if you tapped the wrong name.')) return;
+    if (!id && !ask('Pick a different player? Only do this if you tapped the wrong name.')) return;
     S.guest.seat = id;
     saveGuest();
     render();
@@ -1449,7 +1970,7 @@ const A = {
     } catch (e) { toast(e.message); }
   },
   offLeave() {
-    if (!confirm('Leave this offline game?')) return;
+    if (!ask('Leave this offline game?')) return;
     S.guest = null;
     store.set('guest', null);
     go('home');
@@ -1484,7 +2005,7 @@ const A = {
     } catch { toast('No connection to the server'); return; }
     startOnline(sess.code, sess.name);
   },
-  oLeave() { if (confirm('Leave this room?')) leaveOnline(); },
+  oLeave() { if (ask('Leave this room?')) leaveOnline(); },
   oSend(el) { S.on.client.send({ t: el.dataset.arg }); },
   oModeModal() { S.modal = { type: 'mode' }; render(); },
   oPickMode(el) { S.modal = null; oSettings({ mode: el.dataset.arg }); },
@@ -1501,12 +2022,18 @@ const A = {
   },
   oKick(el) {
     const p = S.on.state.players.find((x) => x.id === el.dataset.arg);
-    if (p && confirm(`Remove ${p.name} from the room?`)) S.on.client.send({ t: 'kick', pid: p.id });
+    if (p && ask(`Remove ${p.name} from the room?`)) S.on.client.send({ t: 'kick', pid: p.id });
   },
   oClaimHost() { S.on.client.send({ t: 'claimHost' }); },
   oStart() { S.on.client.send({ t: 'start' }); },
   oReady() {
     if (S.on.seenRound !== S.on.state.round.id) { toast('Hold the button to see your card first'); return; }
+    if (S.on.state.round.mode === 'questions') {
+      const answer = (S.on.answer || '').trim();
+      if (!answer) { toast('Type your answer first'); return; }
+      S.on.client.send({ t: 'ready', answer });
+      return;
+    }
     S.on.client.send({ t: 'ready' });
   },
   peekSelf() { S.modal = { type: 'peekSelf' }; render(); },
@@ -1571,14 +2098,15 @@ async function hostCreate(mode) {
 }
 
 // ---------------------------------------------------------------- sounds for taps
-const SILENT = new Set(['toggleSound', 'toggleVibe', 'toggleMusic', 'noop', 'closeModal']);
+const SILENT = new Set(['toggleSound', 'toggleVibe', 'toggleMusic', 'noop', 'closeModal', 'brush', 'highlight']);
 function clickSound(act, el) {
   if (SILENT.has(act) || el.classList.contains('modal-back')) return;
   if (['toggleSuspect', 'oToggle', 'accuseToggle'].includes(act)) {
     if (el.classList.contains('on')) play.unstamp(); else { play.stamp(); vibrate(25); }
     return;
   }
-  if (act === 'accuseLocal' || act === 'oAccuse' || act === 'oVote') { play.stamp(); vibrate([50, 30, 50]); return; }
+  if (act === 'ballotToggle') { if (el.classList.contains('on')) play.unstamp(); else { play.stamp(); vibrate(25); } return; }
+  if (act === 'accuseLocal' || act === 'oAccuse' || act === 'oVote' || act === 'ballotCast' || act === 'accuseTop') { play.stamp(); vibrate([50, 30, 50]); return; }
   if (act === 'nextReveal' || act === 'offStart') { play.next(); return; }
   play.tap();
 }
@@ -1606,11 +2134,23 @@ document.addEventListener('input', (e) => {
     // Update live bits without stealing focus.
     const err = playersError();
     const errEl = document.getElementById('setupErr');
-    if (errEl) errEl.innerHTML = `<span data-filled="${S.names.filter((n) => n.trim()).length}"></span>${esc(err || '')}`;
+    if (errEl) errEl.innerHTML = `<span data-filled="${S.names.filter((n) => n.trim()).length}"></span>${esc(err ? tr(err) : '')}`;
     const btn = document.getElementById('toRules');
     if (btn) btn.disabled = !!err;
     const prev = document.getElementById('seatPreview');
-    if (prev) prev.innerHTML = seatPreview();
+    if (prev) { prev.innerHTML = seatPreview(); if (uiLang !== 'en') translateDOM(prev, uiLang); }
+  } else if (kind === 'answer') {
+    const v = el.value.replace(/\s+/g, ' ').trimStart();
+    if (S.screen === 'online') {
+      S.on.answer = v;
+      const b = document.querySelector('[data-act="oReady"]');
+      if (b) b.disabled = !(v.trim() && S.on.seenRound === S.on.state.round.id);
+    } else {
+      const g = S.game;
+      g.answers[g.players[g.idx].id] = v.trim();
+      const b = document.querySelector('[data-act="nextReveal"]');
+      if (b) b.disabled = !(g.seen && v.trim());
+    }
   } else if (kind === 'myName') {
     S.myName = el.value;
     store.set('myName', S.myName);
@@ -1650,13 +2190,13 @@ window.addEventListener('beforeinstallprompt', (e) => {
 });
 
 const LOGO_INNER = `
-  <defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f3cd7a"/><stop offset="1" stop-color="#c8913a"/></linearGradient></defs>
+  <defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--gold2)"/><stop offset="1" style="stop-color:var(--gold)"/></linearGradient></defs>
   <path d="M22 44 Q60 30 98 44 L92 52 Q60 44 28 52 Z" fill="url(#lg)"/>
   <path d="M36 44 Q38 18 60 18 Q82 18 84 44 Z" fill="url(#lg)"/>
-  <rect x="36" y="38" width="48" height="6" fill="#8f2d2a"/>
+  <rect x="36" y="38" width="48" height="6" style="fill:var(--red-dk)"/>
   <circle cx="54" cy="74" r="20" fill="none" stroke="url(#lg)" stroke-width="7"/>
-  <circle cx="54" cy="74" r="14" fill="#0e131f" opacity=".6"/>
-  <text x="54" y="82" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="22" fill="#f3cd7a">?</text>
+  <circle cx="54" cy="74" r="14" style="fill:var(--bg)" opacity=".6"/>
+  <text x="54" y="82" text-anchor="middle" font-family="Georgia, serif" font-weight="700" font-size="22" style="fill:var(--gold2)">?</text>
   <line x1="68" y1="88" x2="88" y2="108" stroke="url(#lg)" stroke-width="9" stroke-linecap="round"/>`;
 
 // A join link opened while the app is already open in this tab.

@@ -34,7 +34,7 @@ for (const m of MODES) {
     const imp = r.imposters[0];
     if (imp) {
       const card = cardFor(r, imp);
-      if (m.id === 'undercover') assert.equal(card.word, r.alt);
+      if (m.id === 'undercover' || m.id === 'questions') assert.equal(card.word, r.alt);
       else assert.equal(card.word, null);
     }
   }
@@ -115,6 +115,42 @@ assert.ok(validate(normalizeSettings({ imposters: 2 }), 4));
 assert.ok(validate(normalizeSettings({ categories: [] }), 5));
 assert.ok(validate(normalizeSettings({}), 2));
 
+// Content levels: family skips mature words, 18+ topics need the Spicy pack
+{
+  const fam = normalizeSettings({ content: 'family', categories: ['places', 'date'] });
+  assert.deepEqual(fam.categories, ['places']);
+  const spicy = normalizeSettings({ content: 'spicy', categories: ['places', 'date'] });
+  assert.deepEqual(spicy.categories, ['places', 'date']);
+  for (let i = 0; i < 400; i++) {
+    const r = createRound(players, fam, {});
+    assert.notEqual(r.word, 'Casino');
+    assert.notEqual(r.word, 'Prison');
+  }
+}
+
+// Questions mode: catching the imposter wins outright (no word to guess)
+{
+  const s = normalizeSettings({ mode: 'questions', categories: [] });
+  assert.equal(validate(s, 5), null);
+  const r = createRound(players, s, {});
+  assert.ok(r.word.endsWith('?') || r.word.endsWith('.'));
+  assert.notEqual(r.word, r.alt);
+  assert.equal(resolveAccusation(r, r.imposters).reason, 'caught-q');
+}
+
+// Speaking order never gives the imposter away: every position equally likely
+{
+  const { drawOrder } = await import('../public/js/shared/game.js');
+  const five = players.slice(0, 5);
+  const pos = [0, 0, 0, 0, 0];
+  for (let i = 0; i < 10000; i++) {
+    const r = createRound(five, normalizeSettings({ mode: 'classic' }), {});
+    pos[drawOrder(r).indexOf(r.imposters[0])]++;
+  }
+  for (const c of pos) assert.ok(c > 1700 && c < 2300, `speaking position skewed: ${pos}`);
+  console.log(`imposter speaking position (5 players): ${pos.map((c) => (c / 100).toFixed(0) + '%').join(' ')}`);
+}
+
 console.log('All game logic tests passed ✔');
 
 // ---------- offline multi-phone codes ----------
@@ -125,7 +161,7 @@ const off = await import('../public/js/shared/offline-code.js');
   const ps = off.offlinePlayers(7, names);
   const { seed, round } = off.chooseSeed(ps, settings, {}, []);
   const code = off.encodeSetup(settings, 7, seed);
-  assert.equal(code.length, 16);
+  assert.equal(code.length, 18);
   const dec = off.decodeSetup(off.formatSetupCode(code).toLowerCase());
   assert.equal(dec.seed, seed);
   assert.equal(dec.n, 7);
@@ -171,5 +207,57 @@ const off = await import('../public/js/shared/offline-code.js');
   }
   console.log(`offline: player on a 2-streak picked ${(annCount / 20).toFixed(1)}% of the time`);
   assert.ok(annCount / 2000 < 0.04);
+}
+// New settings survive the offline code: Questions mode, spicy content, every topic
+{
+  const ps = off.offlinePlayers(5, null);
+  for (const [mode, content] of [['questions', 'spicy'], ['draw', 'family'], ['undercover', 'spicy']]) {
+    const settings = normalizeSettings({ mode, content, categories: CATEGORIES.map((c) => c.id) });
+    const { seed, round } = off.chooseSeed(ps, settings, {}, []);
+    const dec = off.decodeSetup(off.encodeSetup(settings, 5, seed));
+    assert.deepEqual(dec.settings.categories, settings.categories, mode);
+    assert.equal(dec.settings.content, content);
+    assert.equal(dec.settings.mode, mode);
+    const again = off.offlineRound(off.offlinePlayers(5, null), dec.settings, dec.seed);
+    assert.equal(again.word, round.word);
+    assert.equal(again.alt, round.alt);
+  }
+}
+// Spanish and French: same topics, own words, survive the offline code, cards translate
+{
+  const { categoriesFor, questionPool } = await import('../public/js/shared/bank.js');
+  const { makeT, translateText } = await import('../public/js/shared/i18n.js');
+  for (const lang of ['es', 'fr']) {
+    const cats = categoriesFor(lang);
+    const seen = new Set();
+    for (const c of cats) {
+      assert.ok(c.words.length >= 16, `${lang}/${c.id} has only ${c.words.length} words`);
+      for (const w of c.words) {
+        const k = w.word.toLowerCase();
+        assert.ok(w.word && w.hint && w.alt, `${lang}: bad entry ${JSON.stringify(w)}`);
+        assert.ok(!seen.has(k), `${lang}: duplicate word ${w.word}`);
+        seen.add(k);
+        assert.notEqual(w.alt.toLowerCase(), k, `${lang}: undercover word same as word: ${w.word}`);
+      }
+    }
+    assert.ok(questionPool(lang, 'standard').length >= 30);
+    const ps = off.offlinePlayers(5, null);
+    for (const mode of ['classic', 'questions', 'undercover']) {
+      const settings = normalizeSettings({ mode, lang, categories: CATEGORIES.map((c) => c.id).slice(0, 24) });
+      assert.equal(settings.lang, lang);
+      const { seed, round } = off.chooseSeed(ps, settings, {}, []);
+      const pool = mode === 'questions' ? questionPool(lang, 'standard').map((q) => q.q) : cats.flatMap((c) => c.words.map((w) => w.word));
+      assert.ok(pool.includes(round.word), `${lang}/${mode}: ${round.word} is not from the ${lang} list`);
+      const dec = off.decodeSetup(off.encodeSetup(settings, 5, seed));
+      assert.equal(dec.settings.lang, lang);
+      assert.equal(off.offlineRound(off.offlinePlayers(5, null), dec.settings, dec.seed).word, round.word);
+      const t = makeT(lang);
+      const card = cardFor(round, round.imposters[0], (x) => x, t);
+      assert.notEqual(card.title, cardFor(round, round.imposters[0], (x) => x).title, `${lang} card title not translated`);
+    }
+    assert.ok(translateText('🔍 Guess imposter', lang).startsWith('🔍 '));
+    assert.equal(translateText('Alex', lang), null);
+  }
+  console.log('Spanish & French words, questions and translations ✔');
 }
 console.log('Offline code tests passed ✔');

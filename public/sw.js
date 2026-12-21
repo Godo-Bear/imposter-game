@@ -1,15 +1,27 @@
 // Service worker: makes Alibi installable and fully playable offline.
 // Strategy: serve from cache instantly, refresh the cache in the background
 // (stale-while-revalidate), so the app opens even with no or bad signal.
-const VERSION = 'alibi-v8';
+const VERSION = 'alibi-v9';
 const CORE = [
   '/',
   '/css/style.css',
   '/js/app.js',
   '/js/online.js',
   '/js/sfx.js',
+  '/js/themes.js',
+  '/js/story.js',
+  '/js/draw.js',
+  '/js/draw-colors.js',
   '/js/shared/game.js',
+  '/js/shared/bank.js',
   '/js/shared/words.js',
+  '/js/shared/words-es.js',
+  '/js/shared/words-fr.js',
+  '/js/shared/questions.js',
+  '/js/shared/questions-intl.js',
+  '/js/shared/i18n.js',
+  '/js/shared/lang/es.js',
+  '/js/shared/lang/fr.js',
   '/js/shared/offline-code.js',
   '/js/vendor/qrcode.js',
   '/manifest.webmanifest',
@@ -19,7 +31,7 @@ const CORE = [
   '/icons/icon-maskable-512.png',
   '/icons/apple-touch-icon.png',
 ];
-const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Special+Elite&family=Inter:wght@400;600;800&display=swap';
+const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Special+Elite&family=Inter:wght@400;600;800&family=Orbitron:wght@600;800&family=IM+Fell+English+SC&family=Pirata+One&display=swap';
 
 self.addEventListener('install', (e) => {
   e.waitUntil((async () => {

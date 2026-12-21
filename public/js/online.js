@@ -21,7 +21,7 @@ export async function roomStatus(code) {
 }
 
 export class OnlineClient {
-  constructor({ code, name, avatar, onState, onError, onStatus, onKicked }) {
+  constructor({ onInk, code, name, avatar, onState, onError, onStatus, onKicked }) {
     this.code = code.toUpperCase();
     this.name = name;
     this.avatar = avatar;
@@ -29,6 +29,7 @@ export class OnlineClient {
     this.onError = onError;
     this.onStatus = onStatus;
     this.onKicked = onKicked;
+    this.onInk = onInk;
     this.closed = false;
     this.retry = 0;
     const s = loadSession();
@@ -44,7 +45,7 @@ export class OnlineClient {
 
     ws.onopen = () => {
       this.retry = 0;
-      ws.send(JSON.stringify({ t: 'join', name: this.name, pid: this.pid, token: this.token, avatar: this.avatar }));
+      ws.send(JSON.stringify({ t: 'join', name: this.name, pid: this.pid, token: this.token, avatar: this.avatar, lang: document.documentElement.lang || 'en' }));
       this.onStatus && this.onStatus('online');
       clearInterval(this.pinger);
       this.pinger = setInterval(() => this.send({ t: 'ping' }), 25000);
@@ -63,6 +64,8 @@ export class OnlineClient {
       } else if (msg.t === 'error') {
         this.onError && this.onError(msg.msg, msg.fatal);
         if (msg.fatal) this.close();
+      } else if (msg.t === 'ink') {
+        this.onInk && this.onInk(msg.pid, msg.stroke);
       } else if (msg.t === 'kicked') {
         clearSession();
         this.close();

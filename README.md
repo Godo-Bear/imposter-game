@@ -8,7 +8,7 @@ It's an installable web app (PWA): open it in a browser and choose **Add to Home
 After each phone has opened the app **once with internet** (ideally added to the home screen), it works in airplane mode:
 - **Pass & play** works fully offline.
 - **Offline multi-phone:** the host's phone creates a **game code** (shown as text and as a QR). Each player types the code (or scans the QR) and taps their name. Every phone works out the *same* secret round from the code, so nothing is sent anywhere. For each new case the host reads out a short **round code**. Voting and results happen on the host's phone. Anti-streak still applies.
-- **Online rooms** need internet (live voting on every phone).
+- **Online rooms** need internet. Everyone votes **in secret on their own phone**, then the votes are revealed together in a tally.
 
 A checksum catches typos, and a word-bank fingerprint warns if phones are on different app versions.
 
@@ -28,6 +28,8 @@ A checksum catches typos, and a word-bank fingerprint warns if phones are on dif
 | 🎩 Undercover | Nobody is told who the imposter is, not even the imposter. Their word is *close* to the real one (e.g. Waffles vs Pancakes), so spot the clue that's slightly off. |
 | ❓ Mystery | The imposter count is secret, from 0 up to the max you choose (up to everyone but one). |
 | ⏱️ Blitz | Forced 90-second timer. |
+| 💬 Questions | Everyone secretly answers a question. The imposter got a *different* question with similar-sounding answers. Answers are shown side by side, then the real question is revealed. |
+| 🎨 Draw | Everyone adds to one drawing, one line per turn (or free drawing), going round the table 1–4 times. The imposter has to fake it. Big canvas with brush sizes, undo, full screen, replay, per-player highlighting and saving the picture. |
 
 ## Extra roles (Classic)
 Switch each one on or off in setup:
@@ -41,17 +43,37 @@ Switch each one on or off in setup:
 | 🐀 Mole | Imposters | Knows the word and plays for the imposters. The imposters know the Mole; the Mole doesn't know them. |
 | 🤝 Accomplice | Imposters | Knows the word and who the imposters are, but they don't know the Accomplice. |
 
+## Story moments
+Each case opens with an animated case file, and accusations end in a drumroll and card-flip reveal (plus a reveal for the imposter's last guess). Tap to skip.
+
+## Voting
+- **Online:** votes are secret until everyone has voted (or the host reveals them early), then shown as a tally.
+- **Pass & play:** use the normal group vote, or the **secret ballot**: the phone goes round, everyone votes privately, then the tally is shown. Ties are settled by the group.
+
+## Themes (all free)
+🕵️ **Noir**, 🌃 **Neon City**, 🏚️ **Haunted Manor** and 🏴‍☠️ **Pirate Cove**. Each has its own colours, fonts, background, case-file wording and background music.
+
+## Languages
+The menus come in **English, Español and Français** (picked on the home screen, defaults to the phone's language). Each language has its **own word lists and questions** (28 topics), chosen separately under *Word language* in the case rules. In an online room every phone sees the menus and its card in its own language.
+
+## Content
+- **👨‍👩‍👧 Family:** leaves out grown-up words (casino, prison, poison…).
+- **🙂 Standard:** the normal mix.
+- **🌶️ Spicy 18+:** adds party topics and questions (Date Night, Party Night, Awkward Moments, Guilty Pleasures). Nothing explicit.
+
 ## Options
-- **Noir-jazz background music** during the discussion (made in code, works offline), with its own on/off switch
+- **Background music** during the discussion (made in code, works offline, one style per theme), with its own on/off switch
 - **Sound effects & vibration** (made in code, so they work offline). The reveal sounds and buzzes the same for every role, so it never gives the imposter away. Both can be switched off on the home screen.
 - **Characters**: every player picks an emoji character, shown on the table, suspect cards and results
 - Number of imposters
 - **Imposter clue**: nothing / topic / topic + a loose hint word
 - Whether imposters know each other
-- **Topics**: pick any of 24 categories, 554 words in total (food, animals, space, under the sea, spooky, history, science, crime scene and more)
+- **Topics**: pick from 28 categories, 626 words in English and 466 each in Spanish and French (food, animals, space, under the sea, spooky, history, science, crime scene and more)
 - Discussion timer
 - **Anti-streak**: after being imposter twice in a row, a player's chance of a third time drops to about 1–2%.
-- Words don't repeat until a topic runs out. A leaderboard keeps score across rounds.
+- Words don't repeat until a topic runs out.
+- **Fair speaking order**: a random player starts and the direction (clockwise or anticlockwise) is random each round, with numbered seats on the table, so going last never gives anyone away.
+- **End-of-round report** ("Who had what"): every player's role, word or question, answer, hint, and any clues their role gave them.
 
 ## Project layout
 ```
@@ -59,8 +81,15 @@ public/                 static app (served by Workers Static Assets)
   index.html, css/, icons/, manifest.webmanifest, sw.js
   js/app.js             UI + pass-and-play game
   js/online.js          WebSocket client
+  js/story.js           animated story moments (case intro, reveals)
+  js/draw.js            drawing board for Draw mode
+  js/themes.js          the four themes
+  js/sfx.js             sound effects and music (Web Audio)
   js/shared/game.js     game rules (shared with the server)
-  js/shared/words.js    word bank: "Word|Hint|Undercover word"
+  js/shared/words*.js   word banks (en, es, fr): "Word|Hint|Undercover word"
+  js/shared/questions*.js  Questions mode lists: "Crew question|Imposter question"
+  js/shared/bank.js     brings the word and question lists together
+  js/shared/i18n.js     translations; lang/es.js and lang/fr.js hold the text
   js/shared/offline-code.js  offline multi-phone game/round codes
   js/vendor/qrcode.js   QR generator (MIT, Kazuhiko Arase)
 src/worker.js           Worker: routes /api/* and serves the app
@@ -85,4 +114,7 @@ npm run icons   # re-render PNG icons from icons/icon.svg (needs Playwright)
 ```
 
 ### Adding words
-Edit `public/js/shared/words.js`. Each entry is `"Word|Hint|Undercover word"`. Keep hints loose: they should point toward the word without giving it away.
+Edit `public/js/shared/words.js` (or `words-es.js` / `words-fr.js`). Each entry is `"Word|Hint|Undercover word"`; a leading `!` hides it in Family mode. Keep hints loose: they should point toward the word without giving it away. Every language must keep the same topics in the same order.
+
+### Translating
+Menu text lives in `public/js/shared/lang/es.js` and `fr.js`, keyed by the English text. New service-worker files need adding to `CORE` in `public/sw.js` (and `OFFLINE_FILES` in `app.js`) so they work offline.

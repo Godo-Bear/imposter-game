@@ -4,7 +4,12 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   DEFAULT_SETTINGS, MAX_PLAYERS, AVATARS, cleanAvatar, normalizeSettings, validate, createRound, cardFor,
   resolveAccusation, finalOutcomeAfterGuess, scoreRound, updateStreaks, pushRecent, checkGuess,
+  drawTurn, cleanStroke, playerSecrets,
 } from '../public/js/shared/game.js';
+import { inkFor } from '../public/js/draw-colors.js';
+import { makeT, UI_LANGS } from '../public/js/shared/i18n.js';
+
+const cleanLang = (l) => (UI_LANGS.some((x) => x.id === l) ? l : 'en');
 
 const ROOM_TTL = 6 * 60 * 60 * 1000; // idle rooms are wiped after 6h
 
@@ -115,6 +120,7 @@ export class Room extends DurableObject {
     const r = s.round;
     const inRound = r && pid in r.roles;
     const showAll = s.phase === 'results';
+    const tr = makeT((this.player(pid) || {}).lang);
     return {
       t: 'state',
       you: pid,
@@ -126,7 +132,8 @@ export class Room extends DurableObject {
       players: s.players.map((p, i) => ({ id: p.id, name: p.name, avatar: cleanAvatar(p.avatar, i), score: p.score, connected: connected.has(p.id) })),
       ready: s.ready,
       voted: Object.keys(s.votes),
-      votes: s.votes,
+      // Secret ballot: nobody sees who voted for whom until the tally.
+      votes: s.phase === 'vote' ? null : s.votes,
       myVote: s.votes[pid] || null,
       accused: s.accused,
       outcome: s.outcome,
@@ -134,23 +141,34 @@ export class Room extends DurableObject {
       points: s.points,
       endsAt: s.endsAt,
       blocked: s.blocked || null,
+      // Questions mode: answers are shown once the discussion starts.
+      answers: r && r.mode === 'questions' && s.phase !== 'reveal' ? (s.answers || {}) : null,
+      answered: r && r.mode === 'questions' ? Object.keys(s.answers || {}) : null,
+      myAnswer: (s.answers || {})[pid] || null,
+      question: r && r.mode === 'questions' && (s.qRevealed || showAll) ? r.word : null,
+      draw: s.draw ? { strokes: s.draw.strokes, turn: s.draw.turn, ...drawTurn(r, s.draw.turn) } : null,
       now: Date.now(),
       round: r ? {
         id: r.id,
         mode: r.mode,
         starter: r.starter,
+        direction: r.direction || 1,
         playerIds: r.playerIds,
         voteCount: r.mode === 'mystery' ? null : r.imposters.length,
+        drawRule: r.drawRule,
+        drawLaps: r.drawLaps,
         timer: r.timer,
         inRound,
         // Revealed to everyone once someone is accused correctly or the game ends
         imposters: (s.phase === 'guess' || showAll) ? r.imposters : null,
         roles: showAll ? r.roles : null,
         word: showAll ? r.word : null,
-        alt: showAll && r.mode === 'undercover' ? r.alt : null,
+        alt: showAll && (r.mode === 'undercover' || r.mode === 'questions') ? r.alt : null,
         categoryName: showAll ? `${r.categoryIcon} ${r.categoryName}` : null,
       } : null,
-      card: inRound ? cardFor(r, pid, this.nameOf) : null,
+      card: inRound ? cardFor(r, pid, this.nameOf, tr) : null,
+      // End-of-round report: what everyone had.
+      secrets: showAll ? Object.fromEntries(r.playerIds.map((id) => [id, playerSecrets(r, id, this.nameOf, tr)])) : null,
     };
   }
 
@@ -190,6 +208,9 @@ export class Room extends DurableObject {
     s.endsAt = null;
     s.blockUsed = false;
     s.blocked = null;
+    s.answers = {};
+    s.qRevealed = false;
+    s.draw = round.mode === 'draw' ? { strokes: [], turn: 0 } : null;
     return null;
   }
 
@@ -258,6 +279,7 @@ export class Room extends DurableObject {
         p = { id: rid(10), token: rid(16), name: finalName, score: 0, avatar };
         s.players.push(p);
       }
+      p.lang = cleanLang(msg.lang);
       ws.serializeAttachment({ pid: p.id });
       if (!s.hostId || !this.player(s.hostId)) s.hostId = p.id;
       s.touched = Date.now();
@@ -273,6 +295,12 @@ export class Room extends DurableObject {
     let changed = true;
 
     switch (msg.t) {
+      case 'lang': {
+        const me = this.player(pid);
+        me.lang = cleanLang(msg.lang);
+        break;
+      }
+
       case 'settings':
         if (!host || s.phase !== 'lobby') return;
         s.settings = normalizeSettings({ ...s.settings, ...msg.settings });
@@ -344,6 +372,11 @@ export class Room extends DurableObject {
 
       case 'ready':
         if (s.phase !== 'reveal' || !r || !(pid in r.roles)) return;
+        if (r.mode === 'questions') {
+          const ans = String(msg.answer || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+          if (!ans) return;
+          (s.answers ||= {})[pid] = ans;
+        }
         if (!s.ready.includes(pid)) s.ready.push(pid);
         if (r.playerIds.every((id) => s.ready.includes(id) || !this.player(id))) this.startDiscussion();
         break;
@@ -351,6 +384,61 @@ export class Room extends DurableObject {
       case 'skipReveal':
         if (!host || s.phase !== 'reveal') return;
         this.startDiscussion();
+        break;
+
+      case 'ink': {
+        // A line in progress: relay it to the others, don't store it.
+        if (!s.draw || s.phase !== 'discuss' || drawTurn(r, s.draw.turn).pid !== pid) return;
+        const st = cleanStroke(msg.stroke, inkFor(r.playerIds.indexOf(pid)));
+        if (!st) return;
+        const out = JSON.stringify({ t: 'ink', pid, stroke: { ...st, p: pid } });
+        for (const sock of this.ctx.getWebSockets()) {
+          const a = sock.deserializeAttachment();
+          if (a && a.pid && a.pid !== pid) try { sock.send(out); } catch { /* */ }
+        }
+        return;
+      }
+
+      case 'stroke': {
+        if (!s.draw || s.phase !== 'discuss') return;
+        const turn = drawTurn(r, s.draw.turn);
+        if (turn.done || turn.pid !== pid) return;
+        const st = cleanStroke(msg.stroke, inkFor(r.playerIds.indexOf(pid)));
+        if (!st) return;
+        s.draw.strokes.push({ ...st, p: pid, t: s.draw.turn });
+        if (r.drawRule === 'line') s.draw.turn += 1;
+        if (s.draw.strokes.length > 400) s.draw.strokes.shift();
+        break;
+      }
+
+      case 'undo': {
+        if (!s.draw || s.phase !== 'discuss') return;
+        const last = s.draw.strokes[s.draw.strokes.length - 1];
+        if (!last || last.p !== pid) return;
+        const myTurn = r.drawRule === 'line' ? s.draw.turn - 1 : s.draw.turn;
+        if (last.t !== myTurn) return;
+        s.draw.strokes.pop();
+        if (r.drawRule === 'line') s.draw.turn -= 1;
+        break;
+      }
+
+      case 'pass': {
+        // Free draw: done with my turn. The host can also skip someone who's away.
+        if (!s.draw || s.phase !== 'discuss') return;
+        const turn = drawTurn(r, s.draw.turn);
+        if (turn.done || (turn.pid !== pid && !host)) return;
+        s.draw.turn += 1;
+        break;
+      }
+
+      case 'revealQuestion':
+        if (!host || !r || r.mode !== 'questions' || s.phase === 'reveal') return;
+        s.qRevealed = true;
+        break;
+
+      case 'revealVotes':
+        if (!host || s.phase !== 'vote') return;
+        s.phase = 'tally';
         break;
 
       case 'callVote':
@@ -361,19 +449,25 @@ export class Room extends DurableObject {
         break;
 
       case 'backToDiscuss':
-        if (!host || s.phase !== 'vote') return;
+        if (!host || !['vote', 'tally'].includes(s.phase)) return;
         s.phase = 'discuss';
         s.votes = {};
         break;
 
       case 'vote': {
         if (s.phase !== 'vote' || !r || !(pid in r.roles) || !Array.isArray(msg.targets)) return;
-        s.votes[pid] = [...new Set(msg.targets)].filter((id) => id in r.roles);
+        s.votes[pid] = [...new Set(msg.targets)].filter((id) => id in r.roles && id !== pid);
+        // Everyone still connected has voted: reveal the tally.
+        {
+          const conn = this.connectedIds();
+          const waiting = r.playerIds.filter((id) => this.player(id) && conn.has(id) && !s.votes[id]);
+          if (!waiting.length) s.phase = 'tally';
+        }
         break;
       }
 
       case 'accuse':
-        if (!host || s.phase !== 'vote' || !Array.isArray(msg.targets)) return;
+        if (!host || !['vote', 'tally'].includes(s.phase) || !Array.isArray(msg.targets)) return;
         this.accuse(msg.targets);
         break;
 

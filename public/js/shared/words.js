@@ -1,6 +1,8 @@
-// Word bank. Each entry: "Word|Imposter hint|Undercover word"
+// Word bank (English). Each entry: "Word|Imposter hint|Undercover word"
 // Hints are deliberately loose: they point the imposter in the right
 // direction without giving the word away.
+// A leading "!" marks a word that the Family filter leaves out.
+// Categories with adult: true only appear with the Spicy 18+ pack.
 
 const RAW = [
   {
@@ -29,9 +31,9 @@ const RAW = [
   {
     id: 'places', name: 'Places', icon: '🏛️', words: [
       'Airport|Departures|Train Station', 'Hospital|Emergency|Pharmacy', 'Library|Quiet|Bookshop',
-      'Beach|Towel|Swimming Pool', 'Museum|Exhibit|Art Gallery', 'Casino|Luck|Arcade',
+      'Beach|Towel|Swimming Pool', 'Museum|Exhibit|Art Gallery', '!Casino|Luck|Arcade',
       'Zoo|Enclosure|Aquarium', 'Cinema|Screen|Theatre', 'Gym|Sweat|Yoga Studio',
-      'Supermarket|Trolley|Market', 'Prison|Bars|Police Station', 'Haunted House|Creaky|Graveyard',
+      'Supermarket|Trolley|Market', '!Prison|Bars|Police Station', 'Haunted House|Creaky|Graveyard',
       'Space Station|Orbit|Submarine', 'Castle|Tower|Palace', 'Campsite|Outdoors|Cabin',
       'Theme Park|Queue|Water Park', 'Restaurant|Menu|Café', 'School|Bell|University',
       'Farm|Barn|Ranch', 'Lighthouse|Coast|Windmill', 'Hotel|Check-in|Hostel', 'Stadium|Crowd|Arena', 'Laundromat|Spin|Car Wash', 'Bakery|Fresh|Butcher', 'Bowling Alley|Lanes|Ice Rink', 'Petrol Station|Fill up|Car Park',
@@ -45,7 +47,7 @@ const RAW = [
       'Lifeguard|Whistle|Coastguard', 'Hairdresser|Scissors|Barber', 'Plumber|Leak|Electrician',
       'Journalist|Story|Photographer', 'Lawyer|Court|Judge', 'Mechanic|Garage|Engineer',
       'Spy|Gadget|Bodyguard', 'Vet|Pets|Zookeeper', 'DJ|Party|Singer',
-      'Nurse|Ward|Carer', 'Architect|Blueprint|Builder', 'Postal Worker|Round|Courier', 'Waiter|Tray|Bartender', 'Actor|Stage|Comedian', 'Taxi Driver|Fare|Bus Driver', 'Soldier|Uniform|Sailor', 'Librarian|Shelves|Archivist',
+      'Nurse|Ward|Carer', 'Architect|Blueprint|Builder', 'Postal Worker|Round|Courier', '!Waiter|Tray|Bartender', 'Actor|Stage|Comedian', 'Taxi Driver|Fare|Bus Driver', 'Soldier|Uniform|Sailor', 'Librarian|Shelves|Archivist',
     ],
   },
   {
@@ -130,7 +132,7 @@ const RAW = [
       'Guitar|Strings|Ukulele', 'Piano|Keys|Accordion', 'Drums|Beat|Tambourine',
       'Violin|Bow|Cello', 'Trumpet|Brass|Saxophone', 'Karaoke|Singalong|Talent Show',
       'Opera|Dramatic|Musical', 'Rap|Rhymes|Poetry', 'Lullaby|Sleep|Nursery Rhyme',
-      'Orchestra|Conductor|Choir', 'Disco|Glitter|Nightclub', 'Flute|Breath|Recorder',
+      'Orchestra|Conductor|Choir', '!Disco|Glitter|Nightclub', 'Flute|Breath|Recorder',
       'Harmonica|Pocket|Kazoo', 'Music Festival|Crowd|Concert', 'Vinyl Record|Spin|Cassette',
       'Xylophone|Mallet|Triangle', 'Rock Band|Loud|Boy Band', 'Metronome|Tempo|Stopwatch',
       'Bagpipes|Drone|Accordion', 'Harp|Angel|Lyre', 'Beatbox|Mouth|Whistling', 'Banjo|Twang|Mandolin', 'Lyrics|Words|Poem', 'Jukebox|Coins|Record Player', 'Encore|More|Applause', 'Lead Singer|Spotlight|Backing Singer',
@@ -142,7 +144,7 @@ const RAW = [
       'Wedding|Vows|Engagement Party', 'Easter|Hunt|Treasure Hunt', 'Valentine\'s Day|Romance|Date Night',
       'Graduation|Gown|Prom', 'Fireworks|Bang|Sparklers', 'Sleepover|Midnight|Movie Night',
       'Road Trip|Playlist|Cruise', 'Baby Shower|Gifts|Gender Reveal', 'Talent Show|Judges|Award Ceremony',
-      'Barbecue|Smoke|Picnic', 'Surprise Party|Shh|Murder Mystery Party', 'Carnival|Parade|Circus',
+      'Barbecue|Smoke|Picnic', '!Surprise Party|Shh|Murder Mystery Party', 'Carnival|Parade|Circus',
       'Job Interview|Nervous|First Date', 'Sports Day|Medals|Olympics', 'Garage Sale|Bargain|Auction',
       'Bonfire|Marshmallows|Campfire', 'Parade|March|Procession', 'Quiz Night|Questions|Bingo', 'Housewarming|New home|Dinner Party', 'Fun Run|Charity|Fun Day', 'School Play|Stage|School Concert', 'Family Reunion|Relatives|Family Holiday', 'Pool Party|Splash|Beach Party',
     ],
@@ -163,10 +165,10 @@ const RAW = [
       'Fingerprint|Smudge|Footprint', 'Magnifying Glass|Zoom|Microscope', 'Handcuffs|Arrest|Rope',
       'Alibi|Excuse|Witness', 'Mugshot|Photo|Wanted Poster', 'Getaway Car|Speed|Motorbike',
       'Safe|Combination|Vault', 'Ransom Note|Demand|Blackmail Letter', 'Disguise|Fake|Mask',
-      'Poison|Deadly|Venom', 'Secret Passage|Hidden|Trapdoor', 'Crowbar|Pry|Hammer',
-      'Stakeout|Waiting|Patrol', 'Interrogation|Questions|Interview', 'Jewel Heist|Diamonds|Bank Robbery',
+      '!Poison|Deadly|Venom', 'Secret Passage|Hidden|Trapdoor', 'Crowbar|Pry|Hammer',
+      'Stakeout|Waiting|Patrol', 'Interrogation|Questions|Interview', '!Jewel Heist|Diamonds|Bank Robbery',
       'Trench Coat|Collar|Raincoat', 'Lie Detector|Nervous|Truth Serum', 'Crime Lab|Samples|Evidence Locker',
-      'Evidence Bag|Sealed|Envelope', 'Search Warrant|Permission|Court Order', 'Escape Tunnel|Dig|Sewer', 'Forgery|Fake|Counterfeit Money', 'Pickpocket|Wallet|Shoplifter', 'Cold Case|Unsolved|Mystery Novel', 'Police Sketch|Drawing|Photofit', 'Prime Suspect|Motive|Accomplice',
+      'Evidence Bag|Sealed|Envelope', 'Search Warrant|Permission|Court Order', 'Escape Tunnel|Dig|Sewer', 'Forgery|Fake|Counterfeit Money', '!Pickpocket|Wallet|Shoplifter', 'Cold Case|Unsolved|Mystery Novel', 'Police Sketch|Drawing|Photofit', 'Prime Suspect|Motive|Accomplice',
     ],
   },
   {
@@ -259,16 +261,59 @@ const RAW = [
       'Yoga|Stretch|Pilates', 'Singing|Voice|Humming', 'Scrapbooking|Glue|Journaling',
     ],
   },
+  // ---------------- Spicy 18+ pack (party humour, nothing explicit)
+  {
+    id: 'date', adult: true, name: 'Date Night', icon: '💋', words: [
+      'First Date|Nervous|Blind Date', 'Kiss|Lips|Hug', 'Love Letter|Ink|Valentine Card', 'Candlelit Dinner|Romantic|Picnic',
+      'Dating App|Swipe|Social Media', 'Ex|Past|Crush', 'Engagement Ring|Diamond|Wedding Ring', 'Honeymoon|Trip|Holiday',
+      'Love Bite|Neck|Bruise', 'Flirting|Wink|Compliment', 'Speed Dating|Timer|Job Interview', 'Long-Distance|Miles|Pen Pal',
+      'Breakup|Tears|Divorce', 'Red Roses|Thorns|Tulips', 'Slow Dance|Sway|Waltz', 'Walk of Shame|Morning|Commute',
+      'Third Wheel|Extra|Chaperone', 'Netflix and Chill|Sofa|Movie Night',
+    ],
+  },
+  {
+    id: 'party', adult: true, name: 'Party Night', icon: '🍻', words: [
+      'Hangover|Regret|Headache', 'Tequila|Salt|Vodka', 'Beer Pong|Cups|Flip Cup', 'Bouncer|Door|Security Guard',
+      'Nightclub|Queue|Bar', 'Cocktail|Umbrella|Mocktail', 'Afterparty|Late|House Party', 'Kebab|3am|Pizza Slice',
+      'Hen Party|Sash|Stag Do', 'Bartender|Tips|Waiter', 'Drinking Game|Rules|Truth or Dare', 'Champagne|Bubbles|Prosecco',
+      'Taxi Home|Meter|Night Bus', 'Dance Floor|Lights|Stage', 'Fake ID|Lie|Passport', 'Pub Crawl|Route|Road Trip',
+      'Karaoke Bar|Mic|Pub Quiz', 'Shots|Tiny|Jelly Shots',
+    ],
+  },
+  {
+    id: 'awkward', adult: true, name: 'Awkward Moments', icon: '😳', words: [
+      'Wedgie|Pants|Wardrobe Malfunction', 'Fart|Smell|Burp', 'Spinach in Teeth|Smile|Lipstick on Teeth', 'Wrong Name|Oops|Wrong Number',
+      'Reply All|Email|Group Chat', 'Open Fly|Zip|Untied Shoelaces', 'Walking into a Glass Door|Bump|Tripping on Stairs', 'Waving at a Stranger|Hand|Missed High Five',
+      'Sweaty Palms|Nervous|Blushing', 'Forgetting the Lyrics|Song|Forgetting a Speech', 'Meeting the Parents|Dinner|Job Interview', 'Bumping into an Ex|Small talk|Bumping into a Teacher',
+      'Stomach Rumble|Quiet|Hiccups', 'Butt Dial|Pocket|Accidental Video Call', 'Liking an Old Photo|Scroll|Typing Then Deleting', 'Silent Lift|Floors|Waiting Room',
+      'Laughing at the Wrong Moment|Giggle|Laughing in Class', 'Sleep Talking|Night|Sleepwalking',
+    ],
+  },
+  {
+    id: 'guilty', adult: true, name: 'Guilty Pleasures', icon: '😈', words: [
+      'Reality TV|Drama|Soap Opera', 'Stalking an Ex Online|Scroll|Googling Yourself', 'Midnight Snack|Fridge|Breakfast in Bed', 'Lying About Your Age|Number|Lying About Your Height',
+      'Calling in Sick|Cough|Skipping Class', 'Gossip|Whisper|Rumour', 'Eating in the Car|Crumbs|Eating in Bed', 'Binge-Watching|Episodes|Gaming Marathon',
+      'Singing in the Shower|Echo|Singing in the Car', 'Regifting|Wrap|Re-using a Card', 'Skipping the Gym|Excuse|Skipping Breakfast', 'Sneaking Snacks into the Cinema|Pockets|Smuggling',
+      'Fast Food at 2am|Drive-thru|Cereal for Dinner', 'Online Shopping at Night|Basket|Impulse Buy', 'Pretending to Be Busy|Phone|Fake Laughing', 'Reading Their Messages|Peek|Eavesdropping',
+      'Napping at Work|Desk|Napping in Class', 'Eating Out of the Tub|Spoon|Drinking from the Carton',
+    ],
+  },
 ];
 
-export const CATEGORIES = RAW.map((c) => ({
-  id: c.id,
-  name: c.name,
-  icon: c.icon,
-  words: c.words.map((s) => {
-    const [word, hint, alt] = s.split('|');
-    return { word, hint, alt };
-  }),
-}));
+/** Turns raw "Word|Hint|Undercover" lists into category objects. */
+export function parseBank(raw) {
+  return raw.map((c) => ({
+    id: c.id,
+    name: c.name,
+    icon: c.icon,
+    adult: !!c.adult,
+    words: c.words.map((s) => {
+      const mature = s.startsWith('!');
+      const [word, hint, alt] = (mature ? s.slice(1) : s).split('|');
+      return { word, hint, alt, mature };
+    }),
+  }));
+}
 
+export const CATEGORIES = parseBank(RAW);
 export const CATEGORY_MAP = Object.fromEntries(CATEGORIES.map((c) => [c.id, c]));
