@@ -7,8 +7,19 @@ import { CATEGORIES } from '../public/js/shared/words.js';
 
 const players = ['Ann', 'Ben', 'Cat', 'Dan', 'Eve', 'Fay', 'Gus'].map((name, i) => ({ id: 'p' + i, name }));
 
-// Word bank integrity
-for (const c of CATEGORIES) for (const w of c.words) assert.ok(w.word && w.hint && w.alt, `bad entry in ${c.id}: ${JSON.stringify(w)}`);
+// Word bank integrity: complete entries, no duplicate words, hints never contain the word
+{
+  const seen = new Map();
+  for (const c of CATEGORIES) for (const w of c.words) {
+    assert.ok(w.word && w.hint && w.alt, `bad entry in ${c.id}: ${JSON.stringify(w)}`);
+    const k = w.word.toLowerCase();
+    assert.ok(!seen.has(k), `duplicate word ${w.word} in ${seen.get(k)} and ${c.id}`);
+    seen.set(k, c.id);
+    assert.ok(!w.hint.toLowerCase().includes(k), `hint gives away ${w.word}`);
+    assert.notEqual(w.alt.toLowerCase(), k, `undercover word same as word: ${w.word}`);
+  }
+  console.log(`${CATEGORIES.length} topics, ${seen.size} words`);
+}
 
 // Every mode produces valid rounds and cards
 for (const m of MODES) {
@@ -109,12 +120,12 @@ console.log('All game logic tests passed ✔');
 // ---------- offline multi-phone codes ----------
 const off = await import('../public/js/shared/offline-code.js');
 {
-  const settings = normalizeSettings({ mode: 'classic', imposters: 2, clue: 'hint', timer: 120, categories: ['food', 'crime', 'music'], roles: { jester: true, detective: false, accomplice: true, bodyguard: true } });
+  const settings = normalizeSettings({ mode: 'classic', imposters: 2, clue: 'hint', timer: 120, categories: ['food', 'crime', 'music', 'space', 'hobbies'], roles: { jester: true, detective: false, accomplice: true, bodyguard: true } });
   const names = ['Ann', 'Ben', 'Cat, Jr', 'Dan%', 'Eve', 'Fay', 'Gus'];
   const ps = off.offlinePlayers(7, names);
   const { seed, round } = off.chooseSeed(ps, settings, {}, []);
   const code = off.encodeSetup(settings, 7, seed);
-  assert.equal(code.length, 14);
+  assert.equal(code.length, 16);
   const dec = off.decodeSetup(off.formatSetupCode(code).toLowerCase());
   assert.equal(dec.seed, seed);
   assert.equal(dec.n, 7);

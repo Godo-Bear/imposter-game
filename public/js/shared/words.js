@@ -12,6 +12,7 @@ const RAW = [
       'Avocado|Toast|Kiwi', 'Honey|Sticky|Maple Syrup', 'Cheese|Aged|Butter',
       'Doughnut|Glaze|Muffin', 'Smoothie|Blender|Milkshake', 'Dumplings|Steam|Spring Rolls',
       'Popcorn Chicken|Bucket|Chicken Nuggets', 'Birthday Cake|Candles|Cupcake',
+      'Hot Chocolate|Mug|Milkshake', 'Fried Rice|Wok|Paella', 'Pretzel|Twist|Breadstick', 'Omelette|Flip|Scrambled Eggs', 'Lemonade|Sour|Iced Tea', 'Fish and Chips|Seaside|Fish Fingers', 'Noodle Soup|Slurp|Broth', 'Sandwich|Lunchbox|Wrap',
     ],
   },
   {
@@ -22,6 +23,7 @@ const RAW = [
       'Peacock|Show-off|Flamingo', 'Wolf|Pack|Fox', 'Bee|Buzz|Wasp',
       'Crocodile|Teeth|Lizard', 'Panda|Lazy|Polar Bear', 'Snail|Trail|Slug',
       'Lion|King|Tiger', 'Parrot|Copycat|Toucan', 'Horse|Gallop|Zebra',
+      'Hedgehog|Spiky|Porcupine', 'Flamingo|One leg|Heron', 'Jellyfish|Sting|Sea Anemone', 'Gorilla|Chest|Chimpanzee', 'Hamster|Wheel|Guinea Pig', 'Eagle|Soar|Hawk', 'Skunk|Smell|Raccoon', 'Camel|Hump|Llama',
     ],
   },
   {
@@ -32,6 +34,7 @@ const RAW = [
       'Supermarket|Trolley|Market', 'Prison|Bars|Police Station', 'Haunted House|Creaky|Graveyard',
       'Space Station|Orbit|Submarine', 'Castle|Tower|Palace', 'Campsite|Outdoors|Cabin',
       'Theme Park|Queue|Water Park', 'Restaurant|Menu|Café', 'School|Bell|University',
+      'Farm|Barn|Ranch', 'Lighthouse|Coast|Windmill', 'Hotel|Check-in|Hostel', 'Stadium|Crowd|Arena', 'Laundromat|Spin|Car Wash', 'Bakery|Fresh|Butcher', 'Bowling Alley|Lanes|Ice Rink', 'Petrol Station|Fill up|Car Park',
     ],
   },
   {
@@ -42,6 +45,7 @@ const RAW = [
       'Lifeguard|Whistle|Coastguard', 'Hairdresser|Scissors|Barber', 'Plumber|Leak|Electrician',
       'Journalist|Story|Photographer', 'Lawyer|Court|Judge', 'Mechanic|Garage|Engineer',
       'Spy|Gadget|Bodyguard', 'Vet|Pets|Zookeeper', 'DJ|Party|Singer',
+      'Nurse|Ward|Carer', 'Architect|Blueprint|Builder', 'Postal Worker|Round|Courier', 'Waiter|Tray|Bartender', 'Actor|Stage|Comedian', 'Taxi Driver|Fare|Bus Driver', 'Soldier|Uniform|Sailor', 'Librarian|Shelves|Archivist',
     ],
   },
   {
@@ -52,6 +56,7 @@ const RAW = [
       'Cycling|Pedal|Motocross', 'Bowling|Strike|Darts', 'Archery|Aim|Javelin',
       'Ice Hockey|Rink|Figure Skating', 'Karate|Belt|Judo', 'Chess|Strategy|Checkers',
       'Table Tennis|Spin|Pool', 'Marathon|Distance|Triathlon', 'Rock Climbing|Grip|Abseiling',
+      'Gymnastics|Flexible|Trampolining', 'Fencing|Mask|Kendo', 'Horse Racing|Jockey|Show Jumping', 'Sumo|Heavy|Wrestling', 'Rowing|Oars|Kayaking', 'Baseball|Diamond|Softball', 'Water Polo|Pool|Handball', 'Sprinting|Fast|Hurdles',
     ],
   },
   {
@@ -62,6 +67,7 @@ const RAW = [
       'Vacuum Cleaner|Noise|Broom', 'Couch|Lazy|Armchair', 'Key|Door|Padlock',
       'Bathtub|Bubbles|Shower', 'Remote Control|Channel|Game Controller', 'Suitcase|Packing|Backpack',
       'Ladder|Climb|Stairs', 'Washing Machine|Spin|Dishwasher', 'Plant Pot|Soil|Vase',
+      'Kettle|Boil|Coffee Machine', 'Iron|Creases|Hair Straightener', 'Rubbish Bin|Smelly|Recycling Box', 'Doorbell|Ding|Knocker', 'Light Bulb|Bright|Lamp', 'Hairdryer|Hot air|Fan', 'Curtains|Drawn|Blinds', 'Bunk Bed|Top|Hammock',
     ],
   },
   {
@@ -72,6 +78,7 @@ const RAW = [
       'Skateboard|Tricks|Rollerblades', 'Ambulance|Siren|Fire Truck', 'Canoe|Paddle|Raft',
       'Limousine|Fancy|Sports Car', 'Cable Car|Mountain|Ski Lift', 'Sled|Snow|Snowmobile',
       'Ice Cream Van|Jingle|Food Truck', 'Pirate Ship|Flag|Rowing Boat', 'Segway|Balance|Hoverboard',
+      'Tank|Armour|Armoured Van', 'Gondola|Venice|Punt', 'Jet Ski|Spray|Speedboat', 'Monster Truck|Crush|Pickup Truck', 'Unicycle|Wobble|Pogo Stick', 'Double-Decker Bus|Upstairs|Coach', 'Golf Cart|Course|Buggy', 'Fire Engine|Hose|Police Car',
     ],
   },
   {
@@ -82,6 +89,7 @@ const RAW = [
       'Hoodie|Comfy|Jumper', 'Apron|Kitchen|Overalls', 'Socks|Pairs|Slippers',
       'Wedding Dress|White|Ball Gown', 'Belt|Waist|Suspenders', 'Wig|Hair|Hat',
       'Cape|Hero|Cloak', 'Jeans|Pockets|Shorts', 'Raincoat|Wet|Poncho',
+      'Bow Tie|Fancy|Cravat', 'Flip-Flops|Beach|Sandals', 'Beanie|Winter|Cap', 'Kilt|Tartan|Skirt', 'Onesie|Cosy|Jumpsuit', 'High Heels|Tall|Platform Shoes', 'Uniform|Matching|Costume', 'Leather Jacket|Cool|Denim Jacket',
     ],
   },
   {
@@ -92,6 +100,7 @@ const RAW = [
       'Island|Palm|Lagoon', 'Moon|Tides|Star', 'Mushroom|Damp|Acorn',
       'Earthquake|Shake|Landslide', 'Coral Reef|Diving|Kelp Forest', 'Sunflower|Tall|Daisy',
       'Fog|Grey|Cloud', 'Cactus|Spiky|Aloe Vera', 'Snowflake|Unique|Hailstone',
+      'Quicksand|Sink|Mud', 'Avalanche|Rumble|Rockfall', 'Swamp|Murky|Marsh', 'Rock Pool|Crabs|Puddle', 'Oak Tree|Ancient|Pine Tree', 'Lightning|Flash|Spark', 'Hot Spring|Steam|Hot Tub', 'Meadow|Wildflowers|Lawn',
     ],
   },
   {
@@ -102,6 +111,7 @@ const RAW = [
       'Selfie|Pose|Portrait', 'Virtual Reality|Headset|3D Glasses', 'Printer|Ink|Scanner',
       'Emoji|Face|Sticker', 'Password|Secret|PIN', 'Satellite|Orbit|Telescope',
       'Podcast|Episode|Radio', 'Battery|Charge|Plug', 'Social Media|Followers|Group Chat',
+      'Hologram|3D|Projector', 'Microphone|Speak|Loudspeaker', 'Calculator|Sums|Abacus', 'GPS|Directions|Map', 'Touchscreen|Swipe|Trackpad', 'Livestream|Live|Video Call', 'QR Code|Scan|Barcode', 'Robot Vacuum|Bump|Lawn Mower',
     ],
   },
   {
@@ -112,6 +122,7 @@ const RAW = [
       'Magic Wand|Sparkle|Broomstick', 'Knight|Sword|Prince', 'Potion|Bottle|Cauldron',
       'Genie|Wish|Fairy Godmother', 'Time Machine|Past|Portal', 'Alien|Space|Robot',
       'Mummy|Wrapped|Skeleton', 'Superhero|Powers|Villain', 'Crystal Ball|Future|Tarot Cards',
+      'Centaur|Half|Minotaur', 'Phoenix|Rebirth|Firebird', 'Leprechaun|Gold|Pixie', 'Kraken|Tentacles|Sea Serpent', 'Flying Carpet|Ride|Flying Broom', 'Invisibility Cloak|Vanish|Magic Ring', 'Goblin|Sneaky|Imp', 'Enchanted Forest|Glowing|Fairy Garden',
     ],
   },
   {
@@ -122,6 +133,7 @@ const RAW = [
       'Orchestra|Conductor|Choir', 'Disco|Glitter|Nightclub', 'Flute|Breath|Recorder',
       'Harmonica|Pocket|Kazoo', 'Music Festival|Crowd|Concert', 'Vinyl Record|Spin|Cassette',
       'Xylophone|Mallet|Triangle', 'Rock Band|Loud|Boy Band', 'Metronome|Tempo|Stopwatch',
+      'Bagpipes|Drone|Accordion', 'Harp|Angel|Lyre', 'Beatbox|Mouth|Whistling', 'Banjo|Twang|Mandolin', 'Lyrics|Words|Poem', 'Jukebox|Coins|Record Player', 'Encore|More|Applause', 'Lead Singer|Spotlight|Backing Singer',
     ],
   },
   {
@@ -132,6 +144,7 @@ const RAW = [
       'Road Trip|Playlist|Cruise', 'Baby Shower|Gifts|Gender Reveal', 'Talent Show|Judges|Award Ceremony',
       'Barbecue|Smoke|Picnic', 'Surprise Party|Shh|Murder Mystery Party', 'Carnival|Parade|Circus',
       'Job Interview|Nervous|First Date', 'Sports Day|Medals|Olympics', 'Garage Sale|Bargain|Auction',
+      'Bonfire|Marshmallows|Campfire', 'Parade|March|Procession', 'Quiz Night|Questions|Bingo', 'Housewarming|New home|Dinner Party', 'Fun Run|Charity|Fun Day', 'School Play|Stage|School Concert', 'Family Reunion|Relatives|Family Holiday', 'Pool Party|Splash|Beach Party',
     ],
   },
   {
@@ -142,6 +155,7 @@ const RAW = [
       'England|Queue|Ireland', 'USA|Big|Canada', 'Greece|Myths|Turkey',
       'Iceland|Volcano|Greenland', 'Switzerland|Mountains|Austria', 'Kenya|Safari|Tanzania',
       'Netherlands|Bikes|Belgium', 'Fiji|Reef|Samoa', 'Peru|Llamas|Chile',
+      'Germany|Sausages|Austria', 'Jamaica|Reggae|Cuba', 'Norway|Fjords|Denmark', 'South Africa|Rainbow|Botswana', 'Thailand|Temples|Cambodia', 'Portugal|Tiles|Spain', 'Scotland|Kilts|Wales', 'Antarctica|Penguins|Arctic',
     ],
   },
   {
@@ -152,6 +166,97 @@ const RAW = [
       'Poison|Deadly|Venom', 'Secret Passage|Hidden|Trapdoor', 'Crowbar|Pry|Hammer',
       'Stakeout|Waiting|Patrol', 'Interrogation|Questions|Interview', 'Jewel Heist|Diamonds|Bank Robbery',
       'Trench Coat|Collar|Raincoat', 'Lie Detector|Nervous|Truth Serum', 'Crime Lab|Samples|Evidence Locker',
+      'Evidence Bag|Sealed|Envelope', 'Search Warrant|Permission|Court Order', 'Escape Tunnel|Dig|Sewer', 'Forgery|Fake|Counterfeit Money', 'Pickpocket|Wallet|Shoplifter', 'Cold Case|Unsolved|Mystery Novel', 'Police Sketch|Drawing|Photofit', 'Prime Suspect|Motive|Accomplice',
+    ],
+  },
+  {
+    id: 'space', name: 'Space', icon: '🚀', words: [
+      'Black Hole|Pull|Wormhole', 'Mars|Red|Venus', 'Saturn|Rings|Jupiter',
+      'Comet|Tail|Asteroid', 'Galaxy|Spiral|Nebula', 'Spacesuit|Oxygen|Diving Suit',
+      'Moon Landing|Small step|Mars Landing', 'UFO|Sighting|Satellite', 'Telescope|Lens|Observatory',
+      'Shooting Star|Wish|Firework', 'Solar Eclipse|Darkness|Sunset', 'Gravity|Fall|Magnetism',
+      'Milky Way|Stars|Constellation', 'Launch Pad|Countdown|Runway', 'Zero Gravity|Float|Trampoline',
+      'Sun|Burn|Campfire', 'Moon Buggy|Wheels|Quad Bike', 'Meteor Shower|Night sky|Fireworks',
+    ],
+  },
+  {
+    id: 'ocean', name: 'Under the Sea', icon: '🐠', words: [
+      'Seahorse|Curly|Pipefish', 'Starfish|Five|Sea Urchin', 'Whale|Huge|Dolphin',
+      'Shipwreck|Sunken|Submarine', 'Clownfish|Stripes|Goldfish', 'Pearl|Shiny|Seashell',
+      'Lobster|Claws|Crab', 'Sea Turtle|Ancient|Tortoise', 'Stingray|Flat|Flounder',
+      'Scuba Diver|Bubbles|Snorkeller', 'Anglerfish|Lure|Lanternfish', 'Seaweed|Slimy|Kelp',
+      'Sea Lion|Bark|Walrus', 'Pufferfish|Inflate|Balloon', 'Narwhal|Tusk|Swordfish',
+      'Eel|Slippery|Sea Snake', 'Plankton|Tiny|Krill', 'Tsunami|Wave|Flood',
+    ],
+  },
+  {
+    id: 'games', name: 'Games & Toys', icon: '🎲', words: [
+      'Jigsaw Puzzle|Pieces|Crossword', 'Teddy Bear|Cuddle|Doll', 'Yo-Yo|String|Spinning Top',
+      'Hide and Seek|Count|Tag', 'Kite|Wind|Paper Plane', 'Building Blocks|Stack|Dominoes',
+      'Marbles|Roll|Bouncy Ball', 'Trampoline|Bounce|Bouncy Castle', 'Playing Cards|Deck|Dice',
+      'Water Pistol|Squirt|Water Balloon', 'Hopscotch|Chalk|Skipping Rope', 'Snakes and Ladders|Climb|Ludo',
+      'Rocking Horse|Rock|Swing', 'Doll\'s House|Tiny|Toy Castle', 'Slime|Squishy|Play Dough',
+      'Toy Train|Track|Racing Car Set', 'Musical Chairs|Music stops|Pass the Parcel', 'Treasure Hunt Map|X marks|Scavenger Hunt',
+    ],
+  },
+  {
+    id: 'fruitveg', name: 'Fruit & Veg', icon: '🍎', words: [
+      'Banana|Peel|Plantain', 'Watermelon|Seeds|Melon', 'Strawberry|Cream|Raspberry',
+      'Pineapple|Spiky|Mango', 'Carrot|Crunchy|Parsnip', 'Broccoli|Trees|Cauliflower',
+      'Onion|Tears|Garlic', 'Potato|Mashed|Sweet Potato', 'Lemon|Sour|Lime',
+      'Coconut|Hairy|Walnut', 'Corn|Cob|Peas', 'Pumpkin|Carve|Squash',
+      'Grapes|Bunch|Cherries', 'Chilli|Hot|Pepper', 'Cucumber|Cool|Courgette',
+      'Apple|Teacher|Pear', 'Tomato|Sauce|Red Pepper', 'Peach|Fuzzy|Apricot',
+    ],
+  },
+  {
+    id: 'sweets', name: 'Sweets & Desserts', icon: '🍰', words: [
+      'Brownie|Gooey|Cookie', 'Candy Floss|Fluffy|Marshmallow', 'Lollipop|Stick|Candy Cane',
+      'Jelly|Wobbly|Custard', 'Cheesecake|Creamy|Trifle', 'Apple Pie|Crust|Crumble',
+      'Gingerbread Man|Spice|Shortbread', 'Macaron|Colourful|Meringue', 'Churros|Cinnamon|Fritters',
+      'Fudge|Chewy|Toffee', 'Chewing Gum|Bubble|Mints', 'Sundae|Cherry on top|Banana Split',
+      'Ice Lolly|Drips|Slushie', 'Tiramisu|Coffee|Mousse', 'Jelly Beans|Flavours|Gummy Bears',
+      'Waffle Cone|Crunchy|Wafer', 'Chocolate Fountain|Dip|Fondue', 'Pavlova|Crispy|Eton Mess',
+    ],
+  },
+  {
+    id: 'science', name: 'Science', icon: '🔬', words: [
+      'Magnet|Attract|Compass', 'Test Tube|Glass|Beaker', 'DNA|Spiral|Chromosome',
+      'Atom|Tiny|Molecule', 'Fossil|Bones|Amber', 'Lab Coat|White|Overalls',
+      'Electricity|Spark|Static', 'Experiment|Goggles|Science Fair', 'Periodic Table|Elements|Spreadsheet',
+      'Brain|Think|Heart', 'Germs|Sneeze|Virus', 'Thermometer|Fever|Barometer',
+      'Solar Panel|Sunlight|Wind Turbine', 'Prism|Light|Mirror', 'Explosion|Boom|Fizz',
+      'Evolution|Ancestors|Family Tree', 'Laser|Beam|Torch', 'Petri Dish|Bacteria|Saucer',
+    ],
+  },
+  {
+    id: 'history', name: 'History', icon: '🏺', words: [
+      'Pyramids|Triangle|Sphinx', 'Viking|Longship|Pirate', 'Gladiator|Arena|Knight',
+      'Caveman|Club|Neanderthal', 'Dinosaur|Extinct|Mammoth', 'Samurai|Sword|Ninja',
+      'Cowboy|Lasso|Sheriff', 'Pirate|Eyepatch|Smuggler', 'Roman Empire|Toga|Ancient Greece',
+      'Stone Age|Flint|Bronze Age', 'Telegraph|Morse|Letter', 'Steam Train|Smoke|Horse and Cart',
+      'Queen|Throne|Princess', 'Time Capsule|Buried|Message in a Bottle', 'Hieroglyphics|Symbols|Emoji',
+      'Explorer|Map|Adventurer', 'Printing Press|Pages|Typewriter', 'Castle Siege|Catapult|Battle',
+    ],
+  },
+  {
+    id: 'spooky', name: 'Spooky', icon: '👻', words: [
+      'Werewolf|Full moon|Wolf', 'Black Cat|Unlucky|Raven', 'Cobweb|Sticky|Dust',
+      'Coffin|Lid|Crypt', 'Witch\'s Hat|Pointy|Wizard\'s Hat', 'Jack-o\'-Lantern|Glow|Candle',
+      'Graveyard|Headstones|Church', 'Creepy Doll|Staring|Puppet', 'Scarecrow|Straw|Mannequin',
+      'Frankenstein|Bolts|Robot', 'Spider|Eight|Scorpion', 'Trick or Treat|Doorstep|Carol Singing',
+      'Monster Under the Bed|Dark|Bogeyman', 'Séance|Spirits|Fortune Teller', 'Haunted Mirror|Reflection|Portrait',
+      'Creaky Door|Squeak|Floorboard', 'Cauldron|Bubble|Pot', 'Full Moon|Howl|Eclipse',
+    ],
+  },
+  {
+    id: 'hobbies', name: 'Hobbies', icon: '🎨', words: [
+      'Painting|Brush|Drawing', 'Knitting|Wool|Crochet', 'Fishing|Bait|Sailing',
+      'Gardening|Weeds|Farming', 'Photography|Shutter|Filming', 'Baking|Flour|Cooking',
+      'Hiking|Trail|Camping', 'Reading|Chapters|Writing', 'Pottery|Clay|Sculpture',
+      'Juggling|Balls|Magic Tricks', 'Birdwatching|Patience|Stargazing', 'Dancing|Moves|Aerobics',
+      'Origami|Fold|Paper Planes', 'Board Games|Turn|Card Games', 'Stamp Collecting|Album|Coin Collecting',
+      'Yoga|Stretch|Pilates', 'Singing|Voice|Humming', 'Scrapbooking|Glue|Journaling',
     ],
   },
 ];

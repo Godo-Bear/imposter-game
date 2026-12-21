@@ -8,7 +8,7 @@ import { CATEGORIES } from './words.js';
 const ALPH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32 (no I, L, O, U)
 const TIMERS = [0, 60, 120, 180, 300, 90];
 const CLUES = ['none', 'category', 'hint'];
-const CAT_BITS = 15;
+const CAT_BITS = 26; // room for up to 26 topics
 const CAT_IDS = CATEGORIES.slice(0, CAT_BITS).map((c) => c.id);
 const SEED_BITS = 20;
 
@@ -66,11 +66,12 @@ export function cleanCode(s) {
   return String(s || '').toUpperCase().replace(/O/g, '0').replace(/[IL]/g, '1').replace(/[^0-9A-Z]/g, '');
 }
 
-const SETUP_LEN = 14; // 70 bits
-// fingerprint, mode, imposters, clue, know, roles, timer, cats, players, reserved, seed (+ 5 check bits)
-const SIZES = [4, 3, 4, 2, 1, ROLE_BITS, 3, CAT_BITS, 5, 1, SEED_BITS];
+const SETUP_LEN = 16; // 75 data bits + 1 check character
+// fingerprint, mode, imposters, clue, know, roles, timer, cats, players, seed
+const SIZES = [4, 3, 4, 2, 1, ROLE_BITS, 3, CAT_BITS, 5, SEED_BITS];
+if (CATEGORIES.length > CAT_BITS) throw new Error('Too many topics for offline codes: raise CAT_BITS');
 
-export function formatSetupCode(c) { return `${c.slice(0, 4)}-${c.slice(4, 8)}-${c.slice(8)}`; }
+export function formatSetupCode(c) { return (c.match(/.{1,4}/g) || []).join('-'); }
 
 export function encodeSetup(settings, n, seed) {
   const s = normalizeSettings(settings);
@@ -79,7 +80,7 @@ export function encodeSetup(settings, n, seed) {
   const roles = EXTRA_ROLES.reduce((m, r, i) => (s.roles[r.id] ? m | (1 << i) : m), 0);
   const body = pack([
     [BANK_FP, 4], [MODES.findIndex((m) => m.id === s.mode), 3], [s.imposters, 4], [CLUES.indexOf(s.clue), 2],
-    [s.knowEachOther ? 1 : 0, 1], [roles, ROLE_BITS], [timerIdx, 3], [catMask, CAT_BITS], [n, 5], [0, 1], [seed, SEED_BITS],
+    [s.knowEachOther ? 1 : 0, 1], [roles, ROLE_BITS], [timerIdx, 3], [catMask, CAT_BITS], [n, 5], [seed, SEED_BITS],
   ]);
   const data = toB32(body, SETUP_LEN - 1);
   return data + checkChar(data);
@@ -90,7 +91,7 @@ export function decodeSetup(code) {
   if (c.length !== SETUP_LEN) throw new Error(`Game codes are ${SETUP_LEN} characters.`);
   if (checkChar(c.slice(0, -1)) !== c.slice(-1)) throw new Error('That code has a typo. Check it and try again.');
   const body = fromB32(c) >> 5n;
-  const [fp, modeIdx, imposters, clueIdx, know, roles, timerIdx, catMask, n, , seed] = unpack(body, SIZES);
+  const [fp, modeIdx, imposters, clueIdx, know, roles, timerIdx, catMask, n, seed] = unpack(body, SIZES);
   if (fp !== BANK_FP) throw new Error("This phone has a different version of the app. Open it once with internet to update, on both phones.");
   if (!MODES[modeIdx] || n < 3 || n > 20) throw new Error("That code doesn't look right.");
   const settings = normalizeSettings({

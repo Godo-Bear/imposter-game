@@ -682,7 +682,7 @@ const SCREENS = {
   'off-join'() {
     return `${topbar('Join offline game', { back: 'go:multi' })}
       <p class="center muted" style="margin:0">Type the code shown on the host's phone.</p>
-      <input id="offcode" class="code-input code-long" placeholder="XXXX-XXXX-XXXXXX" maxlength="18" autocomplete="off" autocapitalize="characters" spellcheck="false" />
+      <input id="offcode" class="code-input code-long" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="19" autocomplete="off" autocapitalize="characters" spellcheck="false" />
       <button class="btn btn-gold" data-act="offJoin">Join →</button>
       <p class="help center">Tip: scanning the host's QR code with your camera also fills in everyone's names.</p>`;
   },

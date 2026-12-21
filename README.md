@@ -46,7 +46,7 @@ Switch each one on or off in setup:
 - Number of imposters
 - **Imposter clue**: nothing / topic / topic + a loose hint word
 - Whether imposters know each other
-- **Topics**: pick any of 15 categories (food, animals, places, jobs, sports, crime scene, and more)
+- **Topics**: pick any of 24 categories, 554 words in total (food, animals, space, under the sea, spooky, history, science, crime scene and more)
 - Discussion timer
 - **Anti-streak**: after being imposter twice in a row, a player's chance of a third time drops to about 1–2%.
 - Words don't repeat until a topic runs out. A leaderboard keeps score across rounds.
