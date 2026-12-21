@@ -42,6 +42,7 @@ Switch each one on or off in setup:
 | 🤝 Accomplice | Imposters | Knows the word and who the imposters are, but they don't know the Accomplice. |
 
 ## Options
+- **Sound effects & vibration** (made in code, so they work offline). The reveal sounds and buzzes the same for every role, so it never gives the imposter away. Both can be switched off on the home screen.
 - **Characters**: every player picks an emoji character, shown on the table, suspect cards and results
 - Number of imposters
 - **Imposter clue**: nothing / topic / topic + a loose hint word

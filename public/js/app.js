@@ -10,6 +10,7 @@ import {
   chooseSeed, joinUrl, parseJoinHash, cleanCode,
 } from './shared/offline-code.js';
 import qrcode from './vendor/qrcode.js';
+import { play, vibrate, unlock, setSound, setVibe, soundEnabled, vibeEnabled, canVibrate } from './sfx.js';
 
 // ---------------------------------------------------------------- storage
 const store = {
@@ -38,7 +39,6 @@ const S = {
 
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* */ } };
 const avatarAt = (i) => cleanAvatar(S.avatars[i], i);
 const av = (p, i) => (p && p.avatar) || defaultAvatar(i);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
@@ -94,22 +94,42 @@ function render() {
   } else {
     window.scrollTo(0, 0);
   }
+  const prev = lastScreen;
   lastScreen = scr;
-  afterRender(scr);
+  afterRender(scr, same ? scr : prev);
 }
 
 function go(screen) { S.screen = screen; S.modal = null; render(); }
 
-function afterRender(scr) {
+function afterRender(scr, prev) {
   document.querySelectorAll('.card-stage').forEach((stage) => bindHold(stage));
   tick();
   if ((scr === 'results' || scr === 'o-results')) {
     const key = scr === 'results' ? S.game && S.game.round.id + (S.game.guess ? S.game.guess.right : '') : S.on.state.round && S.on.state.round.id + (S.on.state.outcome && S.on.state.outcome.reason);
     if (key && afterRender.confetti !== key) {
       afterRender.confetti = key;
-      confetti();
+      const outcome = scr === 'results' ? S.game.outcome : S.on.state.outcome;
+      const type = outcome && outcome.type;
+      if (type === 'crew') { play.win(); vibrate([60, 50, 60, 50, 120]); confetti(); }
+      else if (type === 'jester') { play.jester(); vibrate([40, 40, 40, 40, 40]); confetti(); }
+      else { play.lose(); vibrate([300]); }
     }
   }
+  if (scr === prev) {
+    // Online: the Bodyguard block arrives as a state change on the same screen.
+    if (scr === 'o-discuss' && S.on.state.blocked && afterRender.blocked !== S.on.state.round.id) {
+      afterRender.blocked = S.on.state.round.id;
+      play.blocked(); vibrate([80, 40, 80]);
+    }
+    return;
+  }
+  // Sounds for arriving on a screen
+  if ((scr === 'discuss' && ['reveal', 'off-host'].includes(prev)) || (scr === 'o-discuss' && prev === 'o-reveal' && !S.on.state.blocked)) { play.begin(); vibrate(60); }
+  else if (scr === 'blocked' || (scr === 'o-discuss' && S.on.state.blocked && afterRender.blocked !== S.on.state.round.id)) {
+    if (scr === 'o-discuss') afterRender.blocked = S.on.state.round.id;
+    play.blocked(); vibrate([80, 40, 80]);
+  } else if (scr === 'verdict' || scr === 'o-guess') { play.caught(); vibrate([60, 40, 120]); }
+  else if (scr === 'o-reveal' || scr === 'o-vote') { play.pop(); }
 }
 
 // ---------------------------------------------------------------- hold to reveal
@@ -124,7 +144,9 @@ function bindHold(stage) {
     holdStage = stage;
     stage.classList.add('pressing', 'open');
     btn && btn.classList.add('pressing');
-    vibrate(12);
+    // Same sound and buzz for every role, so it never gives anyone away.
+    play.reveal();
+    vibrate([40, 30, 70]);
     const onReveal = stage.dataset.onreveal;
     if (onReveal && REVEAL_HOOKS[onReveal]) REVEAL_HOOKS[onReveal]();
   };
@@ -138,6 +160,7 @@ function bindHold(stage) {
 function releaseHold() {
   if (!holding) return;
   holding = false;
+  play.hide();
   if (holdStage) {
     holdStage.classList.remove('pressing', 'open');
     const btn = holdStage.closest('.screen, .modal').querySelector('.hold-btn');
@@ -348,11 +371,16 @@ function tick() {
     const s = Math.ceil(left / 1000);
     el.textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
     el.classList.toggle('low', s <= 10);
+    if (left > 0 && s <= 10 && el.dataset.lastTick !== String(s)) {
+      if (el.dataset.lastTick) { play.tick(); if (s <= 3) vibrate(20); }
+      el.dataset.lastTick = String(s);
+    }
     const bar = el.parentElement.querySelector('[data-bar]');
     if (bar && total) bar.style.width = `${(left / total) * 100}%`;
     if (left <= 0 && timeUpFor !== el.dataset.endsat) {
       timeUpFor = el.dataset.endsat;
       vibrate([200, 100, 200, 100, 400]);
+      play.timeUp();
       el.textContent = "TIME'S UP";
       toast("⏰ Time's up! Make your accusation.");
     }
@@ -434,6 +462,10 @@ const SCREENS = {
         <button class="home-card" data-act="go" data-arg="multi"><div class="emoji">📡</div><div><b>Multiple phones</b><small>Everyone uses their own phone, online or offline</small></div><span class="chev">›</span></button>
         <button class="home-card" data-act="go" data-arg="howto"><div class="emoji">📜</div><div><b>How to play</b><small>Rules, modes &amp; roles</small></div><span class="chev">›</span></button>
         ${canInstall ? `<button class="home-card" data-act="install"><div class="emoji">📲</div><div><b>Add to home screen</b><small>Install it like an app, works offline</small></div><span class="chev">›</span></button>` : ''}
+      </div>
+      <div class="fx-toggles">
+        <button class="fx-btn ${soundEnabled() ? 'on' : ''}" data-act="toggleSound" aria-pressed="${soundEnabled()}">${soundEnabled() ? '🔊 Sound on' : '🔇 Sound off'}</button>
+        ${canVibrate() ? `<button class="fx-btn ${vibeEnabled() ? 'on' : ''}" data-act="toggleVibe" aria-pressed="${vibeEnabled()}">${vibeEnabled() ? '📳 Vibration on' : '📴 Vibration off'}</button>` : ''}
       </div>
       ${navigator.onLine ? '' : '<p class="center small gold" style="margin:0">📴 You\'re offline. Pass &amp; play and offline multi-phone games still work.</p>'}
       <p class="center muted small" style="margin-top:auto">3–${MAX_PLAYERS} players · ${CATEGORIES.length} topics · ${CATEGORIES.reduce((s, c) => s + c.words.length, 0)} words</p>`;
@@ -1160,6 +1192,8 @@ const A = {
   closeModal() { S.modal = null; render(); },
 
   playLocal() { S.flow = 'local'; go('mode'); },
+  toggleSound() { setSound(!soundEnabled()); render(); },
+  toggleVibe() { setVibe(!vibeEnabled()); render(); },
   playOnline() {
     if (!navigator.onLine) toast("📴 You look offline. Online rooms need internet, so try an offline game.");
     go('online-menu');
@@ -1264,13 +1298,11 @@ const A = {
       if (g.round.mode !== 'mystery' && g.sel.length >= g.round.count) g.sel.shift();
       g.sel.push(id);
     }
-    vibrate(10);
     render();
   },
   accuseLocal() {
     const g = S.game;
     const res = resolveAccusation(g.round, g.sel, { blockUsed: g.blockUsed });
-    vibrate([60, 40, 120]);
     if (res.type === 'blocked') {
       g.blockUsed = true;
       g.sel = [];
@@ -1443,7 +1475,6 @@ const A = {
       if (need != null && on.sel.length >= need) on.sel.shift();
       on.sel.push(id);
     }
-    vibrate(10);
     render();
   },
   oVote() { S.on.client.send({ t: 'vote', targets: S.on.sel }); vibrate(30); toast('Vote locked in'); },
@@ -1462,7 +1493,6 @@ const A = {
   oAccuse() {
     S.on.client.send({ t: 'accuse', targets: S.modal.sel });
     S.modal = null;
-    vibrate([60, 40, 120]);
     render();
   },
   oGuess() {
@@ -1495,6 +1525,20 @@ async function hostCreate(mode) {
   }
 }
 
+// ---------------------------------------------------------------- sounds for taps
+const SILENT = new Set(['toggleSound', 'toggleVibe', 'noop', 'closeModal']);
+function clickSound(act, el) {
+  if (SILENT.has(act) || el.classList.contains('modal-back')) return;
+  if (['toggleSuspect', 'oToggle', 'accuseToggle'].includes(act)) {
+    if (el.classList.contains('on')) play.unstamp(); else { play.stamp(); vibrate(25); }
+    return;
+  }
+  if (act === 'accuseLocal' || act === 'oAccuse' || act === 'oVote') { play.stamp(); vibrate([50, 30, 50]); return; }
+  if (act === 'nextReveal' || act === 'offStart') { play.next(); return; }
+  play.tap();
+}
+document.addEventListener('pointerdown', unlock, { capture: true });
+
 // ---------------------------------------------------------------- events
 document.addEventListener('click', (e) => {
   const el = e.target.closest('[data-act]');
@@ -1503,6 +1547,7 @@ document.addEventListener('click', (e) => {
   if (el.classList.contains('modal-back') && e.target.closest('[data-stop]')) return;
   if (el.disabled) return;
   let act = el.dataset.act;
+  clickSound(act, el);
   if (act.startsWith('go:')) { go(act.slice(3)); return; }
   if (A[act]) A[act](el, e);
 });

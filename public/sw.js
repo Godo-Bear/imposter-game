@@ -1,12 +1,13 @@
 // Service worker: makes Sus Sleuth installable and fully playable offline.
 // Strategy: serve from cache instantly, refresh the cache in the background
 // (stale-while-revalidate), so the app opens even with no or bad signal.
-const VERSION = 'sus-sleuth-v6';
+const VERSION = 'sus-sleuth-v7';
 const CORE = [
   '/',
   '/css/style.css',
   '/js/app.js',
   '/js/online.js',
+  '/js/sfx.js',
   '/js/shared/game.js',
   '/js/shared/words.js',
   '/js/shared/offline-code.js',

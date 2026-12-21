@@ -440,3 +440,7 @@ div:not(.readonly) > .panel + .panel { margin-top: 0; }
 .guess-line .btn-link { display: block; margin: 4px auto 0; }
 .readonly { gap: 18px; }
 .sum-val { color: var(--gold2); font-weight: 700; text-align: right; max-width: 60%; font-size: 14px; }
+
+.fx-toggles { display: flex; gap: 8px; justify-content: center; margin-top: 4px; }
+.fx-btn { padding: 8px 14px; border-radius: 99px; font-size: 13px; font-weight: 700; background: var(--panel); border: 1px solid var(--line); color: var(--muted); }
+.fx-btn.on { color: var(--gold2); border-color: #6b5326; }
