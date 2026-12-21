@@ -89,6 +89,16 @@ assert.ok(checkGuess('Spagetti', 'Spaghetti'));
 assert.ok(!checkGuess('burger', 'Pizza'));
 assert.ok(!checkGuess('', 'Pizza'));
 
+// Mystery mode allows up to everyone-but-one
+{
+  const m = normalizeSettings({ mode: 'mystery', imposters: 6 });
+  assert.equal(validate(m, 7), null);
+  assert.ok(validate(normalizeSettings({ mode: 'classic', imposters: 6 }), 7));
+  let max = 0;
+  for (let i = 0; i < 500; i++) max = Math.max(max, createRound(players, m, {}).imposters.length);
+  assert.equal(max, 6);
+}
+
 // Validation
 assert.ok(validate(normalizeSettings({ imposters: 2 }), 4));
 assert.ok(validate(normalizeSettings({ categories: [] }), 5));
@@ -132,10 +142,13 @@ const off = await import('../public/js/shared/offline-code.js');
     assert.throws(() => off.decodeRound(code, rc.slice(0, i) + ch + rc.slice(i + 1)));
   }
   // join url round trip
-  const url = off.joinUrl('https://x.dev', code, names);
+  const avs = ['🦊', '🧑‍🦰', '🕵️', '👽', '🐙', '🤖', '🦖'];
+  const url = off.joinUrl('https://x.dev', code, names, avs);
   const parsed = off.parseJoinHash(new URL(url).hash);
   assert.equal(parsed.code, code);
   assert.deepEqual(parsed.names, names);
+  assert.deepEqual(parsed.avatars, avs);
+  assert.deepEqual(off.offlinePlayers(7, names, avs).map((p) => p.avatar), avs);
   // anti-streak still applies offline
   let st = { ann: 2 };
   let annCount = 0;

@@ -369,3 +369,18 @@ div:not(.readonly) > .panel + .panel { margin-top: 0; }
 .role-mole { background: rgba(214,69,65,.2); color: #ff8a80; }
 .role-witness, .role-bodyguard { background: rgba(90,155,216,.2); color: #9ec9f2; }
 .role-twin { background: rgba(95,174,126,.18); color: var(--green); }
+
+/* characters */
+.av-btn { position: relative; width: 46px; height: 46px; border-radius: 12px; background: var(--paper); border: 2px solid #b99a57; font-size: 26px; line-height: 1; display: grid; place-items: center; flex: none; transition: transform .12s; }
+.av-btn:active { transform: scale(.92); }
+.av-btn.big { width: 56px; height: 56px; font-size: 32px; border-radius: 14px; }
+.seat-badge { position: absolute; left: -6px; top: -6px; min-width: 20px; height: 20px; border-radius: 99px; background: var(--gold); color: #2a1e08; font: 800 11px/20px var(--sans); text-align: center; padding: 0 4px; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+.av-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.av-pick { aspect-ratio: 1; min-width: 0; border-radius: 12px; background: var(--bg2); border: 2px solid var(--line); font-size: clamp(20px, 6.5vw, 30px); display: grid; place-items: center; transition: transform .12s; }
+.av-pick:active { transform: scale(.9); }
+.av-pick.on { border-color: var(--gold); background: rgba(217,168,78,.18); }
+.seat .av { font-size: 20px; background: var(--paper); border-color: #b99a57; }
+.seat.starter .av { font-size: 20px; }
+.who-av { display: inline-block; font-size: .85em; vertical-align: -0.05em; }
+.row-av { font-size: 22px; }
+.suspect .mug { font-size: 44px; }

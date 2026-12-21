@@ -100,15 +100,26 @@ export function normalizeSettings(s) {
   if (!['none', 'category', 'hint'].includes(out.clue)) out.clue = 'category';
   const chosen = Array.isArray(out.categories) ? out.categories : [];
   out.categories = CATEGORIES.map((c) => c.id).filter((id) => chosen.includes(id));
-  out.imposters = Math.max(1, Math.min(10, parseInt(out.imposters, 10) || 1));
+  out.imposters = Math.max(1, Math.min(15, parseInt(out.imposters, 10) || 1));
   out.timer = Math.max(0, Math.min(900, parseInt(out.timer, 10) || 0));
   out.knowEachOther = !!out.knowEachOther;
   return out;
 }
 
-export function maxImposters(n) {
+// Mystery mode is a puzzle: the max can go right up to "everyone but one".
+export function maxImposters(n, mode = 'classic') {
+  if (mode === 'mystery') return Math.max(1, Math.min(15, n - 1));
   return Math.max(1, Math.floor((n - 1) / 2));
 }
+
+// Characters players can pick for themselves.
+export const AVATARS = [
+  '🕵️', '🧔', '👩', '🧑‍🦰', '👨‍🦳', '👱‍♀️', '🧑‍🎤', '👩‍🦱', '🧓', '👮', '🤠', '🧑‍🍳',
+  '🥷', '🧙', '🧛', '🧟', '🤡', '👽', '🤖', '👻', '💀', '🎃', '🦸', '🦹',
+  '🐱', '🐶', '🦊', '🐼', '🐸', '🐵', '🦉', '🐙', '🦄', '🐯', '🐧', '🦖',
+];
+export function defaultAvatar(i) { return AVATARS[i % AVATARS.length]; }
+export function cleanAvatar(a, i = 0) { return AVATARS.includes(a) ? a : defaultAvatar(i); }
 
 export function extraRoleCount(settings) {
   if (settings.mode !== 'classic') return 0;
@@ -120,8 +131,8 @@ export function validate(settings, n) {
   if (n < MIN_PLAYERS) return `You need at least ${MIN_PLAYERS} players.`;
   if (n > MAX_PLAYERS) return `Maximum ${MAX_PLAYERS} players.`;
   if (!settings.categories.length) return 'Pick at least one topic.';
-  if (settings.imposters > maxImposters(n)) {
-    return `Too many imposters for ${n} players (max ${maxImposters(n)}).`;
+  if (settings.imposters > maxImposters(n, settings.mode)) {
+    return `Too many imposters for ${n} players (max ${maxImposters(n, settings.mode)}).`;
   }
   if (settings.mode === 'classic' && extraRoleCount(settings)) {
     const extras = extraRoleCount(settings);
@@ -189,7 +200,7 @@ export function createRound(players, rawSettings, ctx = {}) {
   const n = players.length;
   const mode = settings.mode;
 
-  let count = Math.min(settings.imposters, maxImposters(n));
+  let count = Math.min(settings.imposters, maxImposters(n, mode));
   if (mode === 'mystery') {
     // Random count between 0 and the max chosen; 0 is a rare surprise.
     count = rng() < 0.12 ? 0 : 1 + randInt(count, rng);

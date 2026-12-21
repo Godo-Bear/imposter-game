@@ -2,7 +2,7 @@
 // persists state to storage so a hibernated room wakes up exactly as it was.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  DEFAULT_SETTINGS, MAX_PLAYERS, normalizeSettings, validate, createRound, cardFor,
+  DEFAULT_SETTINGS, MAX_PLAYERS, AVATARS, cleanAvatar, normalizeSettings, validate, createRound, cardFor,
   resolveAccusation, finalOutcomeAfterGuess, scoreRound, updateStreaks, pushRecent, checkGuess,
 } from '../public/js/shared/game.js';
 
@@ -123,7 +123,7 @@ export class Room extends DurableObject {
       phase: s.phase,
       settings: s.settings,
       roundNo: s.roundNo,
-      players: s.players.map((p) => ({ id: p.id, name: p.name, score: p.score, connected: connected.has(p.id) })),
+      players: s.players.map((p, i) => ({ id: p.id, name: p.name, avatar: cleanAvatar(p.avatar, i), score: p.score, connected: connected.has(p.id) })),
       ready: s.ready,
       voted: Object.keys(s.votes),
       votes: s.votes,
@@ -252,7 +252,10 @@ export class Room extends DurableObject {
         let finalName = name;
         let k = 2;
         while (s.players.some((x) => x.name.toLowerCase() === finalName.toLowerCase())) finalName = `${name} ${k++}`;
-        p = { id: rid(10), token: rid(16), name: finalName, score: 0 };
+        // Pick their chosen character, or one nobody else is using.
+        const used = new Set(s.players.map((x) => x.avatar));
+        const avatar = AVATARS.includes(msg.avatar) ? msg.avatar : (AVATARS.find((a) => !used.has(a)) || cleanAvatar(null, s.players.length));
+        p = { id: rid(10), token: rid(16), name: finalName, score: 0, avatar };
         s.players.push(p);
       }
       ws.serializeAttachment({ pid: p.id });
@@ -307,6 +310,13 @@ export class Room extends DurableObject {
           s.hostId = next ? next.id : null;
         }
         try { ws.close(1000, 'Left'); } catch { /* */ }
+        break;
+      }
+
+      case 'avatar': {
+        const p = this.player(pid);
+        if (!AVATARS.includes(msg.avatar)) return;
+        p.avatar = msg.avatar;
         break;
       }
 

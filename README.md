@@ -26,7 +26,7 @@ A checksum catches typos, and a word-bank fingerprint warns if phones are on dif
 |---|---|
 | 🕵️ Classic | The standard game. Imposters get no word. Optionally switch on any **extra roles** (below). |
 | 🎩 Undercover | Nobody is told who the imposter is, not even the imposter. Their word is *close* to the real one (e.g. Waffles vs Pancakes), so spot the clue that's slightly off. |
-| ❓ Mystery | The imposter count is secret, from 0 up to the max you choose. |
+| ❓ Mystery | The imposter count is secret, from 0 up to the max you choose (up to everyone but one). |
 | ⏱️ Blitz | Forced 90-second timer. |
 
 ## Extra roles (Classic)
@@ -42,6 +42,7 @@ Switch each one on or off in setup:
 | 🤝 Accomplice | Imposters | Knows the word and who the imposters are, but they don't know the Accomplice. |
 
 ## Options
+- **Characters**: every player picks an emoji character, shown on the table, suspect cards and results
 - Number of imposters
 - **Imposter clue**: nothing / topic / topic + a loose hint word
 - Whether imposters know each other

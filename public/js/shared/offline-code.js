@@ -2,7 +2,7 @@
 // Every phone runs the same deterministic round from a shared seed, so no
 // server or internet is needed. The host's phone shows a game code (and QR);
 // each player enters it on their own phone and opens only their own card.
-import { MODES, EXTRA_ROLES, normalizeSettings, createRound, seededRng, streakKey, randInt } from './game.js';
+import { MODES, EXTRA_ROLES, normalizeSettings, createRound, seededRng, streakKey, randInt, cleanAvatar } from './game.js';
 import { CATEGORIES } from './words.js';
 
 const ALPH = '0123456789ABCDEFGHJKMNPQRSTVWXYZ'; // Crockford base32 (no I, L, O, U)
@@ -124,8 +124,12 @@ export function decodeRound(setupCode, roundCode) {
   return Number(fromB32(c.slice(0, 4)));
 }
 
-export function offlinePlayers(n, names) {
-  return Array.from({ length: n }, (_, i) => ({ id: 'p' + i, name: (names && names[i]) || `Seat ${i + 1}` }));
+export function offlinePlayers(n, names, avatars) {
+  return Array.from({ length: n }, (_, i) => ({
+    id: 'p' + i,
+    name: (names && names[i]) || `Seat ${i + 1}`,
+    avatar: cleanAvatar(avatars && avatars[i], i),
+  }));
 }
 
 /** The round every phone computes from the same seed. Names don't affect it. */
@@ -155,8 +159,10 @@ export function chooseSeed(players, settings, streaks = {}, recent = []) {
   return { seed: best.seed, round: best.round };
 }
 
-export function joinUrl(origin, setupCode, names) {
-  return `${origin}/#off=${setupCode}&n=${names.map((n) => encodeURIComponent(n)).join(',')}`;
+export function joinUrl(origin, setupCode, names, avatars) {
+  let url = `${origin}/#off=${setupCode}&n=${names.map((n) => encodeURIComponent(n)).join(',')}`;
+  if (avatars) url += `&a=${avatars.map((a) => encodeURIComponent(a)).join(',')}`;
+  return url;
 }
 export function parseJoinHash(hash) {
   const parts = Object.fromEntries(String(hash || '').replace(/^#/, '').split('&').map((kv) => {
@@ -166,5 +172,6 @@ export function parseJoinHash(hash) {
   if (!parts.off) return null;
   const dec = (x) => { try { return decodeURIComponent(x); } catch { return x; } };
   const names = parts.n ? parts.n.split(',').map((x) => dec(x).slice(0, 16)) : null;
-  return { code: dec(parts.off), names };
+  const avatars = parts.a ? parts.a.split(',').map(dec) : null;
+  return { code: dec(parts.off), names, avatars };
 }

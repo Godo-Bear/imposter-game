@@ -21,9 +21,10 @@ export async function roomStatus(code) {
 }
 
 export class OnlineClient {
-  constructor({ code, name, onState, onError, onStatus, onKicked }) {
+  constructor({ code, name, avatar, onState, onError, onStatus, onKicked }) {
     this.code = code.toUpperCase();
     this.name = name;
+    this.avatar = avatar;
     this.onState = onState;
     this.onError = onError;
     this.onStatus = onStatus;
@@ -43,7 +44,7 @@ export class OnlineClient {
 
     ws.onopen = () => {
       this.retry = 0;
-      ws.send(JSON.stringify({ t: 'join', name: this.name, pid: this.pid, token: this.token }));
+      ws.send(JSON.stringify({ t: 'join', name: this.name, pid: this.pid, token: this.token, avatar: this.avatar }));
       this.onStatus && this.onStatus('online');
       clearInterval(this.pinger);
       this.pinger = setInterval(() => this.send({ t: 'ping' }), 25000);

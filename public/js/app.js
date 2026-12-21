@@ -1,6 +1,6 @@
 import {
   APP_NAME, MODES, MODE_MAP, ROLES, EXTRA_ROLES, MIN_PLAYERS, MAX_PLAYERS, extraRoleCount,
-  normalizeSettings, validate, maxImposters, createRound, cardFor, resolveAccusation,
+  normalizeSettings, validate, maxImposters, createRound, AVATARS, defaultAvatar, cleanAvatar, cardFor, resolveAccusation,
   finalOutcomeAfterGuess, outcomeText, scoreRound, updateStreaks, pushRecent, checkGuess, streakKey,
 } from './shared/game.js';
 import { CATEGORIES } from './shared/words.js';
@@ -23,6 +23,8 @@ const S = {
   flow: 'local',
   settings: normalizeSettings(store.get('settings', null)),
   names: store.get('names', ['', '', '', '']),
+  avatars: store.get('avatars', []),
+  myAvatar: store.get('myAvatar', null),
   scores: store.get('scores', {}),
   streaks: store.get('streaks', {}),
   recent: store.get('recent', []),
@@ -37,7 +39,8 @@ const S = {
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const vibrate = (p) => { try { navigator.vibrate && navigator.vibrate(p); } catch { /* */ } };
-const MUGS = ['🕵️', '🧔', '👩', '🧑‍🦰', '👨‍🦳', '👱‍♀️', '🧑‍🎤', '👩‍🦱', '🧓', '👨‍🦲', '🧑‍🦱', '👩‍🦳', '🤠', '🧑‍🍳', '👮', '🧛'];
+const avatarAt = (i) => cleanAvatar(S.avatars[i], i);
+const av = (p, i) => (p && p.avatar) || defaultAvatar(i);
 const isStandalone = () => window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 const isIOS = () => /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
@@ -213,8 +216,7 @@ function seatingTable(players, starterId, centerText) {
     const a = (-90 + (i * 360) / n) * (Math.PI / 180);
     const x = 50 + 41 * Math.cos(a);
     const y = 50 + 41 * Math.sin(a);
-    const init = (p.name || '?').trim().slice(0, 1).toUpperCase() || '?';
-    return `<div class="seat ${p.id === starterId ? 'starter' : ''}" style="left:${x}%;top:${y}%"><div class="av">${esc(init)}</div><span>${esc(p.name || '—')}</span></div>`;
+    return `<div class="seat ${p.id === starterId ? 'starter' : ''}" style="left:${x}%;top:${y}%"><div class="av">${esc(av(p, i))}</div><span>${esc(p.name || '—')}</span></div>`;
   }).join('');
   return `<div class="table-wrap"><div class="table">${centerText || ''}</div>${seats}</div>`;
 }
@@ -227,13 +229,18 @@ function modeList(selected, act) {
     </button>`).join('')}</div>`;
 }
 
+function seatPreview() {
+  const seats = S.names.map((name, i) => ({ id: i, name: name.trim(), avatar: avatarAt(i) })).filter((p) => p.name);
+  return seatingTable(seats, null, 'THE TABLE');
+}
+
 function curSettings() {
   return S.screen === 'online' && S.on && S.on.state ? S.on.state.settings : S.settings;
 }
 
 function settingsHTML(st, n, editable) {
   const mode = st.mode;
-  const maxI = maxImposters(Math.max(n, MIN_PLAYERS));
+  const maxI = maxImposters(Math.max(n, MIN_PLAYERS), mode);
   const seg = (key, opts) => `<div class="seg">${opts.map(([v, l]) => `<button class="${st[key] === v ? 'on' : ''}" data-act="setSetting" data-key="${key}" data-arg="${v}">${l}</button>`).join('')}</div>`;
   const sw = (on, act, arg = '') => `<button class="switch ${on ? 'on' : ''}" data-act="${act}" data-arg="${arg}" aria-pressed="${on}"></button>`;
   const roleRow = (key, icon, name, desc) => `<div class="toggle-row"><div class="txt"><b>${icon} ${name}</b><small>${desc}</small></div>${sw(st.roles[key], 'toggleRole', key)}</div>`;
@@ -286,7 +293,7 @@ function suspectsGrid(players, selected, { act = 'toggleSuspect', tally = null, 
     const count = tally ? tally[p.id] || 0 : 0;
     return `<button class="suspect ${selected.includes(p.id) ? 'on' : ''}" style="--rot:${rot}deg" data-act="${act}" data-arg="${p.id}">
       ${tally && count ? `<span class="votes-n">${count}</span>` : ''}
-      <div class="mug">${MUGS[i % MUGS.length]}</div>
+      <div class="mug">${esc(av(p, i))}</div>
       <div class="nm">${esc(p.name)}</div>
       ${roles ? `<div class="role-reveal">${roleTag(roles[p.id])}</div>` : ''}
       <span class="tag-stamp">SUSPECT</span>
@@ -361,8 +368,8 @@ function resultsHTML({ outcome, round, players, accused, points, guess, scoreRow
   const cls = outcome.type === 'crew' ? 'win' : outcome.type === 'jester' ? 'jest' : 'lose';
   const rows = players.map((p, i) => `
     <div class="reveal-row" style="animation-delay:${0.08 * i}s">
-      <span>${accused && accused.includes(p.id) ? '🎯' : MUGS[i % MUGS.length]}</span>
-      <span class="nm">${esc(p.name)}</span>
+      <span class="row-av">${esc(av(p, i))}</span>
+      <span class="nm">${esc(p.name)}${accused && accused.includes(p.id) ? ' 🎯' : ''}</span>
       ${roleTag(round.roles[p.id], round.mode)}
       <span class="pts">${points && points[p.id] ? '+' + points[p.id] : ''}</span>
     </div>`).join('');
@@ -387,7 +394,7 @@ function resultsHTML({ outcome, round, players, accused, points, guess, scoreRow
     <div class="panel"><div class="section-title"><h3>Case file</h3><span class="muted">🎯 = accused</span></div>
       <div style="display:flex;flex-direction:column;gap:8px">${rows}</div></div>
     <div class="panel"><div class="section-title"><h3>Leaderboard</h3></div>
-      <div class="scoreboard">${scoreRows.map((r, i) => `<div class="score-row"><span class="rank">${i + 1}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score}</span></div>`).join('')}</div>
+      <div class="scoreboard">${scoreRows.map((r, i) => `<div class="score-row"><span class="rank">${i + 1}</span><span>${esc(r.avatar || '')}</span><span class="nm">${esc(r.name)}</span><span class="sc">${r.score}</span></div>`).join('')}</div>
       <p class="help" style="margin:10px 0 0">Crew side win +1 · Imposter side (incl. Mole &amp; Accomplice) +2 · Jester +3</p>
     </div>
     <div class="sticky-bottom">${footer}</div>`;
@@ -463,7 +470,7 @@ const SCREENS = {
     const err = setupError();
     const rows = names.map((n, i) => `
       <div class="player-row">
-        <div class="seat-no">${i + 1}</div>
+        <button class="av-btn" data-act="pickAvatar" data-arg="${i}" aria-label="Choose character for seat ${i + 1}">${esc(avatarAt(i))}<span class="seat-badge">${i + 1}</span></button>
         <input id="name-${i}" data-input="name" data-i="${i}" value="${esc(n)}" placeholder="Player ${i + 1}" maxlength="16" autocomplete="off" enterkeyhint="next" />
         <button class="mini-btn" data-act="moveName" data-arg="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move up">▲</button>
         <button class="mini-btn" data-act="moveName" data-arg="${i}" data-dir="1" ${i === names.length - 1 ? 'disabled' : ''} aria-label="Move down">▼</button>
@@ -475,10 +482,10 @@ const SCREENS = {
       <button class="mode-pill" data-act="go" data-arg="mode"><span style="font-size:24px">${m.icon}</span><b>${m.name} mode</b><span class="gold small">Change</span></button>
       <div class="panel">
         <div class="section-title"><h3>Suspects</h3><span class="muted" data-filled="${filled.length}">${filled.length} player${filled.length === 1 ? '' : 's'}</span></div>
-        <p class="help">Enter names <b>in seating order</b>, going clockwise around the table.</p>
+        <p class="help">Enter names <b>in seating order</b>, going clockwise around the table. Tap a face to pick a character.</p>
         <div class="players">${rows}</div>
         ${names.length < MAX_PLAYERS ? '<button class="btn btn-ghost" style="margin-top:10px;min-height:48px" data-act="addName">＋ Add player</button>' : ''}
-        <div id="seatPreview">${seatingTable(filled.map((name, i) => ({ id: i, name })), null, 'THE TABLE')}</div>
+        <div id="seatPreview">${seatPreview()}</div>
       </div>
       ${settingsHTML(st, filled.length, true)}
       <div class="sticky-bottom">
@@ -495,7 +502,7 @@ const SCREENS = {
     return `${topbar(`Case file ${g.idx + 1}/${g.players.length}`, { back: 'quit' })}
       <div class="progress-dots">${g.players.map((_, i) => `<i class="${i < g.idx ? 'done' : i === g.idx ? 'cur' : ''}"></i>`).join('')}</div>
       <div class="reveal">
-        <div class="pass-to"><div class="kicker">Pass the phone to</div><div class="who">${esc(p.name)}</div></div>
+        <div class="pass-to"><div class="kicker">Pass the phone to</div><div class="who"><span class="who-av">${esc(av(p, g.idx))}</span> ${esc(p.name)}</div></div>
         ${cardStage(card, p.name, 'local', g.roundNo)}
       </div>
       <div class="sticky-bottom">
@@ -587,7 +594,7 @@ const SCREENS = {
   results() {
     const g = S.game;
     const r = g.round;
-    const scoreRows = g.players.map((p) => ({ name: p.name, score: S.scores[streakKey(p.name)] || 0 })).sort((a, b) => b.score - a.score);
+    const scoreRows = g.players.map((p) => ({ name: p.name, avatar: p.avatar, score: S.scores[streakKey(p.name)] || 0 })).sort((a, b) => b.score - a.score);
     return `${topbar('Case report', { back: 'quit' })}${resultsHTML({
       outcome: g.outcome,
       round: { ...r, categoryLabel: `${r.categoryIcon} ${r.categoryName}` },
@@ -619,7 +626,7 @@ const SCREENS = {
 
   'off-host'() {
     const g = S.game;
-    const url = joinUrl(location.origin, g.code, g.players.map((p) => p.name));
+    const url = joinUrl(location.origin, g.code, g.players.map((p) => p.name), g.players.map((p) => p.avatar));
     const me = g.mySeat && g.players.find((p) => p.id === g.mySeat);
     const card = me ? cardFor(g.round, me.id, (id) => g.players.find((x) => x.id === id).name) : null;
     return `${topbar(`Case ${g.roundNo}: game code`, { back: 'quit' })}
@@ -634,7 +641,7 @@ const SCREENS = {
         <div class="section-title"><h3>Your card</h3>${me ? `<button class="btn-link small" data-act="offHostSeat" data-arg="">Not ${esc(me.name)}?</button>` : ''}</div>
         ${me ? `<div class="reveal">${cardStage(card, me.name, '', g.roundNo)}${HOLD_BTN}</div>`
           : `<p class="help">Which one are you? (Skip if the host isn't playing.)</p>
-             <div class="chips">${g.players.map((p) => `<button class="chip" data-act="offHostSeat" data-arg="${p.id}">${esc(p.name)}</button>`).join('')}</div>`}
+             <div class="chips">${g.players.map((p) => `<button class="chip" data-act="offHostSeat" data-arg="${p.id}">${esc(p.avatar)} ${esc(p.name)}</button>`).join('')}</div>`}
       </div>
       <div class="sticky-bottom">
         <button class="btn btn-gold" data-act="offStart">🔎 Everyone has their card: start</button>
@@ -651,18 +658,18 @@ const SCREENS = {
 
   'off-guest'() {
     const G = S.guest;
-    const players = offlinePlayers(G.n, G.names);
+    const players = offlinePlayers(G.n, G.names, G.avatars);
     const me = G.seat && players.find((p) => p.id === G.seat);
     let body;
     if (!me) {
       body = `<div class="center"><div class="kicker">Case ${G.roundNo}</div>
           <h1 class="typed" style="font-weight:400;font-size:28px;margin-top:6px">Which one are you?</h1>
           <p class="muted small">${G.names ? 'Tap your name.' : 'Tap your seat number, counting clockwise from the host\'s first player.'}</p></div>
-        <div class="chips" style="justify-content:center">${players.map((p) => `<button class="chip" data-act="offSeat" data-arg="${p.id}" style="font-size:17px;padding:12px 16px">${esc(p.name)}</button>`).join('')}</div>`;
+        <div class="chips" style="justify-content:center">${players.map((p) => `<button class="chip" data-act="offSeat" data-arg="${p.id}" style="font-size:17px;padding:12px 16px">${esc(p.avatar)} ${esc(p.name)}</button>`).join('')}</div>`;
     } else {
       const card = cardFor(G.round, me.id, (id) => players.find((x) => x.id === id).name);
       body = `<div class="reveal">
-          <div class="pass-to"><div class="kicker">Case ${G.roundNo} · Agent</div><div class="who">${esc(me.name)}</div>
+          <div class="pass-to"><div class="kicker">Case ${G.roundNo} · Agent</div><div class="who"><span class="who-av">${esc(me.avatar)}</span> ${esc(me.name)}</div>
             <button class="btn-link small" data-act="offSeat" data-arg="">Not you?</button></div>
           ${cardStage(card, me.name, '', G.roundNo)}
           ${HOLD_BTN}
@@ -684,8 +691,11 @@ const SCREENS = {
     return `${topbar('Online room', { back: 'go:multi' })}
       <p class="center muted" style="margin:0">Everyone opens this app on their own phone and joins with a room code.</p>
       <div class="panel">
-        <div class="section-title"><h3>Your name</h3></div>
-        <input id="oname" class="text-input" placeholder="e.g. Sherlock" maxlength="16" value="${esc(S.myName)}" autocomplete="off" data-input="myName" />
+        <div class="section-title"><h3>Your name &amp; character</h3></div>
+        <div class="btn-row" style="align-items:center">
+          <button class="av-btn big" data-act="pickAvatar" data-arg="me" style="flex:none" aria-label="Choose your character">${esc(S.myAvatar || AVATARS[0])}</button>
+          <input id="oname" class="text-input" placeholder="e.g. Sherlock" maxlength="16" value="${esc(S.myName)}" autocomplete="off" data-input="myName" />
+        </div>
       </div>
       <button class="btn btn-gold" data-act="hostOnline">🗂️ Host a new game</button>
       <div class="center muted small typed" style="letter-spacing:3px">— OR JOIN A FRIEND —</div>
@@ -712,7 +722,7 @@ const SCREENS = {
     const err = validate(settings, st.players.length);
     const rows = st.players.map((p, i) => `
       <div class="player-row">
-        <div class="seat-no">${i + 1}</div>
+        <button class="av-btn" data-act="${p.id === me ? 'pickAvatar' : 'noop'}" data-arg="me" aria-label="Character">${esc(av(p, i))}<span class="seat-badge">${i + 1}</span></button>
         <div class="name-static"><span class="dot ${p.connected ? '' : 'off'}"></span>${esc(p.name)} ${p.id === me ? '<span class="muted small">(you)</span>' : ''} ${p.id === st.hostId ? '<span title="Host">👑</span>' : ''}</div>
         ${host ? `<button class="mini-btn" data-act="oMove" data-arg="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲</button>
           <button class="mini-btn" data-act="oMove" data-arg="${i}" data-dir="1" ${i === st.players.length - 1 ? 'disabled' : ''}>▼</button>
@@ -729,7 +739,7 @@ const SCREENS = {
       <button class="mode-pill" data-act="${host ? 'oModeModal' : 'noop'}"><span style="font-size:24px">${m.icon}</span><b>${m.name} mode</b>${host ? '<span class="gold small">Change</span>' : ''}</button>
       <div class="panel">
         <div class="section-title"><h3>Suspects</h3><span class="muted">${st.players.length} joined</span></div>
-        <p class="help">${host ? 'Put players <b>in seating order</b> (clockwise) with the arrows.' : 'The host arranges everyone in seating order.'}</p>
+        <p class="help">${host ? 'Put players <b>in seating order</b> (clockwise) with the arrows.' : 'The host arranges everyone in seating order.'} Tap your own face to change your character.</p>
         <div class="players">${rows}</div>
         ${seatingTable(st.players, null, 'THE TABLE')}
       </div>
@@ -751,7 +761,7 @@ const SCREENS = {
     const inRound = st.players.filter((p) => st.round.playerIds.includes(p.id));
     return `${topbar('Your case file', { back: 'oLeave', right: statusPill() })}
       <div class="reveal">
-        <div class="pass-to"><div class="kicker">Agent</div><div class="who">${esc(me ? me.name : '')}</div></div>
+        <div class="pass-to"><div class="kicker">Agent</div><div class="who"><span class="who-av">${esc(me ? av(me, 0) : '')}</span> ${esc(me ? me.name : '')}</div></div>
         ${cardStage(st.card, me ? me.name : '', 'online', st.roundNo)}
       </div>
       <div class="sticky-bottom">
@@ -831,7 +841,7 @@ const SCREENS = {
     const host = st.hostId === st.you;
     const r = st.round;
     const inRound = st.players.filter((p) => r.playerIds.includes(p.id));
-    const scoreRows = st.players.map((p) => ({ name: p.name, score: p.score || 0 })).sort((a, b) => b.score - a.score);
+    const scoreRows = st.players.map((p) => ({ name: p.name, avatar: p.avatar, score: p.score || 0 })).sort((a, b) => b.score - a.score);
     const hostP = st.players.find((p) => p.id === st.hostId);
     return `${topbar('Case report', { back: 'oLeave', right: statusPill() })}${resultsHTML({
       outcome: st.outcome,
@@ -905,23 +915,24 @@ function qrSVG(text) {
   return `<svg class="qr" viewBox="-2 -2 ${n + 4} ${n + 4}" shape-rendering="crispEdges" role="img" aria-label="QR code to join"><rect x="-2" y="-2" width="${n + 4}" height="${n + 4}" fill="#fff"/><path d="${d}" fill="#111"/></svg>`;
 }
 
-function joinOffline(code, names) {
+function joinOffline(code, names, avatars) {
   const d = decodeSetup(code);
   const sameGame = S.guest && S.guest.code === d.code;
   S.guest = {
     code: d.code, settings: d.settings, n: d.n, seed: d.seed,
     names: names && names.length === d.n ? names : (S.guest && S.guest.n === d.n ? S.guest.names : null),
+    avatars: avatars && avatars.length === d.n ? avatars : (S.guest && S.guest.n === d.n ? S.guest.avatars : null),
     seat: sameGame ? S.guest.seat : null,
     roundNo: sameGame ? S.guest.roundNo : 1,
   };
-  S.guest.round = offlineRound(offlinePlayers(d.n, S.guest.names), d.settings, d.seed);
-  store.set('guest', { code: S.guest.code, names: S.guest.names, seat: S.guest.seat, seed: S.guest.seed, roundNo: S.guest.roundNo });
+  S.guest.round = offlineRound(offlinePlayers(d.n, S.guest.names, S.guest.avatars), d.settings, d.seed);
+  saveGuest();
   go('off-guest');
 }
 
 function saveGuest() {
   const G = S.guest;
-  store.set('guest', { code: G.code, names: G.names, seat: G.seat, seed: G.seed, roundNo: G.roundNo });
+  store.set('guest', { code: G.code, names: G.names, avatars: G.avatars, seat: G.seat, seed: G.seed, roundNo: G.roundNo });
 }
 
 // ---------------------------------------------------------------- modals
@@ -953,6 +964,11 @@ function modalHTML() {
       <p class="muted small" style="margin:0">Pre-selected from the votes. Adjust if the group agrees on someone else.${need ? ` Pick ${need}.` : ' Pick none if you think there are no imposters.'}</p>
       ${suspectsGrid(inRound, m.sel, { act: 'accuseToggle', tally: tallyVotes(st.votes) })}
       <button class="btn btn-red" data-act="oAccuse" ${ok ? '' : 'disabled'}>⚖️ Accuse${m.sel.length ? '' : ' no one'}</button>`;
+  } else if (m.type === 'avatar') {
+    const current = m.target === 'me' ? (S.myAvatar || AVATARS[0]) : avatarAt(+m.target);
+    const who = m.target === 'me' ? 'yourself' : (S.names[+m.target] || '').trim() || `seat ${+m.target + 1}`;
+    body = `<h2 class="typed" style="font-weight:400">Pick a character for ${esc(who)}</h2>
+      <div class="av-grid">${AVATARS.map((a) => `<button class="av-pick ${a === current ? 'on' : ''}" data-act="setAvatar" data-arg="${a}">${a}</button>`).join('')}</div>`;
   } else if (m.type === 'ios') {
     body = `<h2 class="typed" style="font-weight:400">Add to Home Screen</h2>
       <ol class="tips" style="list-style:decimal;padding-left:20px">
@@ -978,8 +994,8 @@ function saveSettings() { store.set('settings', S.settings); }
 
 function startLocal() {
   if (S.screen === 'setup') { const e = setupError(); if (e) { toast(e); return; } }
-  const names = S.names.map((n) => n.trim()).filter(Boolean);
-  const players = names.map((name, i) => ({ id: 'p' + i, name }));
+  const seated = S.names.map((n, i) => ({ name: n.trim(), avatar: avatarAt(i) })).filter((p) => p.name);
+  const players = seated.map((p, i) => ({ id: 'p' + i, name: p.name, avatar: p.avatar }));
   const offline = S.flow === 'offline';
   let round;
   let seed = null;
@@ -1035,6 +1051,7 @@ function startOnline(code, name, mode) {
   on.client = new OnlineClient({
     code,
     name,
+    avatar: S.myAvatar || undefined,
     onState(st) {
       if (S.on !== on) return;
       const phaseKey = st.phase + ':' + (st.round ? st.round.id : '');
@@ -1129,6 +1146,10 @@ const A = {
   addName() {
     if (S.names.length >= MAX_PLAYERS) return;
     S.names.push('');
+    // Give the new seat a character nobody else has yet.
+    const used = new Set(S.names.map((_, i) => avatarAt(i)));
+    S.avatars[S.names.length - 1] = AVATARS.find((a) => !used.has(a)) || defaultAvatar(S.names.length - 1);
+    store.set('avatars', S.avatars);
     store.set('names', S.names);
     render();
     const el = document.getElementById(`name-${S.names.length - 1}`);
@@ -1137,6 +1158,8 @@ const A = {
   delName(el) {
     const i = +el.dataset.arg;
     S.names.splice(i, 1);
+    S.avatars = S.names.map((_, k) => avatarAt(k >= i ? k + 1 : k));
+    store.set('avatars', S.avatars);
     if (S.names.length < 1) S.names.push('');
     store.set('names', S.names);
     render();
@@ -1146,6 +1169,10 @@ const A = {
     const j = i + +el.dataset.dir;
     if (j < 0 || j >= S.names.length) return;
     [S.names[i], S.names[j]] = [S.names[j], S.names[i]];
+    const ai = avatarAt(i);
+    S.avatars[i] = avatarAt(j);
+    S.avatars[j] = ai;
+    store.set('avatars', S.avatars);
     store.set('names', S.names);
     render();
   },
@@ -1237,6 +1264,27 @@ const A = {
     render();
   },
 
+  pickAvatar(el) { S.modal = { type: 'avatar', target: el.dataset.arg }; render(); },
+  setAvatar(el) {
+    const a = el.dataset.arg;
+    const t = S.modal.target;
+    S.modal = null;
+    vibrate(10);
+    if (t === 'me') {
+      S.myAvatar = a;
+      store.set('myAvatar', a);
+      if (S.screen === 'online' && S.on && S.on.client) {
+        const me = S.on.state && S.on.state.players.find((p) => p.id === S.on.state.you);
+        if (me) me.avatar = a;
+        S.on.client.send({ t: 'avatar', avatar: a });
+      }
+    } else {
+      S.avatars[+t] = a;
+      store.set('avatars', S.avatars);
+    }
+    render();
+  },
+
   // offline multi-phone
   hostOffline() {
     S.flow = 'offline';
@@ -1271,7 +1319,7 @@ const A = {
       if (seed === S.guest.seed) { toast("That's the current case's code"); return; }
       S.guest.seed = seed;
       S.guest.roundNo += 1;
-      S.guest.round = offlineRound(offlinePlayers(S.guest.n, S.guest.names), S.guest.settings, seed);
+      S.guest.round = offlineRound(offlinePlayers(S.guest.n, S.guest.names, S.guest.avatars), S.guest.settings, seed);
       saveGuest();
       el.value = '';
       vibrate(30);
@@ -1431,7 +1479,7 @@ document.addEventListener('input', (e) => {
     const filled = S.names.map((n) => n.trim()).filter(Boolean);
     if (filled.length !== (document.querySelector('[data-filled]') || {}).dataset?.filled * 1) { render(); return; }
     const prev = document.getElementById('seatPreview');
-    if (prev) prev.innerHTML = seatingTable(filled.map((name, i) => ({ id: i, name })), null, 'THE TABLE');
+    if (prev) prev.innerHTML = seatPreview();
   } else if (kind === 'myName') {
     S.myName = el.value;
     store.set('myName', S.myName);
@@ -1485,7 +1533,7 @@ window.addEventListener('hashchange', () => {
   const join = parseJoinHash(location.hash);
   if (!join) return;
   history.replaceState(null, '', '/');
-  try { joinOffline(join.code, join.names); } catch (e) { toast(e.message); }
+  try { joinOffline(join.code, join.names, join.avatars); } catch (e) { toast(e.message); }
 });
 
 // ---------------------------------------------------------------- boot
@@ -1493,14 +1541,14 @@ window.addEventListener('hashchange', () => {
   const join = parseJoinHash(location.hash);
   if (join) {
     history.replaceState(null, '', '/');
-    try { joinOffline(join.code, join.names); return; } catch (e) { setTimeout(() => toast(e.message), 300); }
+    try { joinOffline(join.code, join.names, join.avatars); return; } catch (e) { setTimeout(() => toast(e.message), 300); }
   }
   const saved = store.get('guest', null);
   if (saved && saved.code) {
     try {
       const d = decodeSetup(saved.code);
-      S.guest = { code: d.code, settings: d.settings, n: d.n, seed: saved.seed ?? d.seed, names: saved.names, seat: saved.seat, roundNo: saved.roundNo || 1 };
-      S.guest.round = offlineRound(offlinePlayers(d.n, S.guest.names), d.settings, S.guest.seed);
+      S.guest = { code: d.code, settings: d.settings, n: d.n, seed: saved.seed ?? d.seed, names: saved.names, avatars: saved.avatars || null, seat: saved.seat, roundNo: saved.roundNo || 1 };
+      S.guest.round = offlineRound(offlinePlayers(d.n, S.guest.names, S.guest.avatars), d.settings, S.guest.seed);
     } catch { store.set('guest', null); }
   }
   const params = new URLSearchParams(location.search);
