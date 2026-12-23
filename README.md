@@ -4,6 +4,8 @@ A detective-themed party game for 3–20 players. Everyone gets a secret word ex
 
 It's an installable web app (PWA): open it in a browser and choose **Add to Home Screen** to get an app icon and full-screen play.
 
+Also in the box: a **🌙 game night** (several cases in a row, then awards), **🌍 community word packs** that anyone can make and add to, **📺 TV mode** for a big screen, and **typed clues + chat** for playing over a video call.
+
 ## Playing offline
 After each phone has opened the app **once with internet** (ideally added to the home screen), it works in airplane mode:
 - **Pass & play** works fully offline.
@@ -30,6 +32,8 @@ A checksum catches typos, and a word-bank fingerprint warns if phones are on dif
 | ⏱️ Blitz | Forced 90-second timer. |
 | 💬 Questions | Everyone secretly answers a question. The imposter got a *different* question with similar-sounding answers. Answers are shown side by side, then the real question is revealed. |
 | 🎨 Draw | Everyone adds to one drawing, one line per turn (or free drawing), going round the table 1–4 times. The imposter has to fake it. Big canvas with brush sizes, undo, full screen, replay, per-player highlighting and saving the picture. |
+| 📌 Evidence Board | Everyone sees a 4×4 board of 16 words from one topic (squares A1–D4). The crew's card says which square is the secret word; the imposter only sees the board. If the imposter is caught, they get one guess: tap a square. |
+| ⚔️ Rival Teams | No imposters. About half the players get one word and the rest get a similar one, and nobody knows who is on which team. At the end everyone secretly picks who they think had the same word (+1 each right, −1 each wrong) and guesses the other team's word (+2). The team with the higher average wins. Needs 4+ players. |
 
 ## Extra roles (Classic)
 Switch each one on or off in setup:
@@ -42,6 +46,21 @@ Switch each one on or off in setup:
 | 👯 Twins | Crew | Two crew members who know each other are innocent. |
 | 🐀 Mole | Imposters | Knows the word and plays for the imposters. The imposters know the Mole; the Mole doesn't know them. |
 | 🤝 Accomplice | Imposters | Knows the word and who the imposters are, but they don't know the Accomplice. |
+
+## 🌙 Game night
+Pick how many cases (5, 8, 10 or 12) and which modes to rotate through, in order or shuffled. Every mode comes up once before any repeats. After the last case everyone gets an award: 🏆 Night MVP, 🎭 Master of Disguise, 🔎 Sherlock, 🧠 Mind Reader, 🤝 Best Teammate, 😬 Most Suspicious, 🤡 Easily Fooled, 🃏 Agent of Chaos and more, with something for everyone. There are no scores. The awards can be shared as a picture. Works in pass & play and online rooms (not in offline multi-phone games). Tip: in pass & play, use the secret ballot so the awards know who voted for whom.
+
+## 🌍 Community word packs
+Anyone can make a word pack (a name, an icon, a language, who it's for, and at least 6 words, each with an optional hint). Packs are stored on the server and **everyone who uses the site can find and play them**. If the maker leaves *Let anyone add words* on, other players can add words too. Packs show up as extra topics next to the built-in ones; a pack needs 16+ words to be used in Evidence Board.
+- **Safety:** links, emails and phone numbers are blocked, a word filter blocks slurs everywhere and rude words outside 18+ packs, and adding is rate-limited. Anyone can report a pack or a word; after 3 different reports it's hidden until a moderator looks at it.
+- **Offline:** packs you add to your game are saved on your phone, so they still work in pass & play without internet. Offline multi-phone codes only use built-in topics.
+- **Moderating:** set an `ADMIN_KEY` secret on the Worker (see *Deploying*). Then in the app open **Word packs → 🛡️ Moderators**, type the key, and you can see reported packs, remove words from any pack, delete packs and restore hidden ones.
+
+## 🌍 Playing apart (video calls)
+In an online room, the host can turn on **Type clues instead of saying them**. Players take turns typing one clue each (1–3 times round), everyone sees the clues appear in order, and there's a chat. The discussion timer starts once all the clues are in.
+
+## 📺 TV screen
+Show an online room on a TV, laptop or tablet: open the site there and choose **Multiple phones → 📺 TV screen**, then type the room code (or open the link the lobby shows, `/?tv=CODE`), or start a new room from the TV. The TV shows the join code and QR, the players, the table and timer, typed clues and chat, the vote tally, the board and drawings, the big reveals and the awards. It never shows anyone's secret card. Phones stay the controllers.
 
 ## Story moments
 Each case opens with an animated case file, and accusations end in a drumroll and card-flip reveal (plus a reveal for the imposter's last guess). Tap to skip.
@@ -91,9 +110,13 @@ public/                 static app (served by Workers Static Assets)
   js/shared/bank.js     brings the word and question lists together
   js/shared/i18n.js     translations; lang/es.js and lang/fr.js hold the text
   js/shared/offline-code.js  offline multi-phone game/round codes
+  js/shared/night.js    game night playlist, stats and awards
+  js/shared/packs-core.js  word pack rules and word filter (shared with the server)
+  js/packs.js           word pack API client + copies saved on the phone
   js/vendor/qrcode.js   QR generator (MIT, Kazuhiko Arase)
 src/worker.js           Worker: routes /api/* and serves the app
 src/room.js             Durable Object: one per online room (WebSockets)
+src/packs.js            Durable Object: the shared community word pack store (SQLite)
 wrangler.toml           Cloudflare config
 ```
 
@@ -103,7 +126,9 @@ Connected via the Cloudflare dashboard (Workers → Import a repository):
 - **Build command:** *(empty)*
 - **Deploy command:** `npx wrangler deploy`
 
-Durable Objects use the SQLite backend, which is included on the free Workers plan.
+Durable Objects use the SQLite backend, which is included on the free Workers plan. The word pack store is added by migration `v2` in `wrangler.toml`; `wrangler deploy` applies it automatically.
+
+**Moderator key (optional, for word packs):** in the Cloudflare dashboard open **Workers & Pages → imposter-game → Settings → Variables and Secrets → Add**, choose type **Secret**, name it `ADMIN_KEY` and give it a long random value (or run `npx wrangler secret put ADMIN_KEY`). Keep it private: anyone with it can delete packs. Without it, everything works except the moderator tools.
 
 ## Local development
 ```bash
@@ -112,6 +137,7 @@ npm run dev     # http://localhost:8787
 npm test        # game logic tests
 npm run icons   # re-render PNG icons from icons/icon.svg (needs Playwright)
 ```
+To try the moderator tools locally, put `ADMIN_KEY=some-test-key` in a `.dev.vars` file (it's git-ignored).
 
 ### Adding words
 Edit `public/js/shared/words.js` (or `words-es.js` / `words-fr.js`). Each entry is `"Word|Hint|Undercover word"`; a leading `!` hides it in Family mode. Keep hints loose: they should point toward the word without giving it away. Every language must keep the same topics in the same order.

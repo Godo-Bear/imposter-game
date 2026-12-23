@@ -1,7 +1,7 @@
 // Service worker: makes Alibi installable and fully playable offline.
 // Strategy: serve from cache instantly, refresh the cache in the background
 // (stale-while-revalidate), so the app opens even with no or bad signal.
-const VERSION = 'alibi-v10';
+const VERSION = 'alibi-v11';
 const CORE = [
   '/',
   '/css/style.css',
@@ -12,6 +12,9 @@ const CORE = [
   '/js/story.js',
   '/js/draw.js',
   '/js/draw-colors.js',
+  '/js/packs.js',
+  '/js/shared/packs-core.js',
+  '/js/shared/night.js',
   '/js/shared/game.js',
   '/js/shared/bank.js',
   '/js/shared/words.js',

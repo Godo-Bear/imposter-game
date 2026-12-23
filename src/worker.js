@@ -1,6 +1,7 @@
 import { Room } from './room.js';
+import { PackStore } from './packs.js';
 
-export { Room };
+export { Room, PackStore };
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
 
@@ -47,6 +48,18 @@ export default {
         return stub.fetch(new Request('https://room/ws', request));
       }
       return stub.fetch('https://room/status');
+    }
+
+    // Community word packs: one shared store for everyone.
+    if (url.pathname === '/api/packs' || url.pathname.startsWith('/api/packs/')) {
+      if (url.pathname.startsWith('/api/packs/internal')) return json({ error: 'Not found' }, 404);
+      if (+(request.headers.get('content-length') || 0) > 64 * 1024) return json({ error: 'Too big.' }, 413);
+      const ip = request.headers.get('cf-connecting-ip') || 'local';
+      const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`alibi-ip:${ip}`));
+      const headers = new Headers(request.headers);
+      headers.set('x-alibi-ip', Array.from(new Uint8Array(digest).slice(0, 10), (x) => x.toString(16).padStart(2, '0')).join(''));
+      const stub = env.PACKS.get(env.PACKS.idFromName('global'));
+      return stub.fetch(new Request(request, { headers }));
     }
 
     if (url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);

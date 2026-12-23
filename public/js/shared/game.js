@@ -33,7 +33,17 @@ export const MODES = [
     id: 'draw', name: 'Draw', icon: '🎨', tag: 'Draw the word, one line at a time',
     desc: 'Everyone adds to one big drawing. The imposter has to fake it.',
   },
+  {
+    id: 'board', name: 'Evidence Board', icon: '📌', tag: 'The word is one of 16 on the board',
+    desc: 'Everyone sees a board of 16 words from one topic. The crew know which one it is. The imposter has to work it out, and if caught, picks from the board.',
+  },
+  {
+    id: 'teams', name: 'Rival Teams', icon: '⚔️', tag: 'Two teams, two words',
+    desc: 'Half of you get one word, half get a similar one, and nobody knows who is on which team. Find your teammates without giving your word away.',
+  },
 ];
+// Offline codes store the mode in 3 bits.
+if (MODES.length > 8) throw new Error('Too many modes for offline codes');
 export const MODE_MAP = Object.fromEntries(MODES.map((m) => [m.id, m]));
 
 export const ROLES = {
@@ -46,6 +56,8 @@ export const ROLES = {
   twin: { name: 'Twin', icon: '👯', tone: 'crew', team: 'crew' },
   mole: { name: 'Mole', icon: '🐀', tone: 'imposter', team: 'imposters' },
   accomplice: { name: 'Accomplice', icon: '🤝', tone: 'imposter', team: 'imposters' },
+  teamA: { name: 'Team 1', icon: '🔵', tone: 'crew', team: 'teamA' },
+  teamB: { name: 'Team 2', icon: '🟠', tone: 'jester', team: 'teamB' },
 };
 
 // Optional extra roles (Classic mode). Order matters for offline codes.
@@ -73,7 +85,14 @@ export const DEFAULT_SETTINGS = {
   lang: 'en', // language of the words and questions
   drawRule: 'line', // line = one stroke per turn, free = draw until you tap Done
   drawLaps: 2, // times round the table in Draw mode
+  apart: false, // online: players are apart (e.g. on a video call) and type their clues
+  clueLaps: 2, // play apart: times round for typed clues
+  night: { on: false, rounds: 8, modes: ['classic', 'undercover', 'board', 'questions', 'teams', 'mystery', 'draw', 'blitz'], shuffle: true },
 };
+export const NIGHT_LENGTHS = [5, 8, 10, 12];
+export const MAX_PACKS = 8; // community packs picked at once
+const PACK_ID = /^pack:[a-z0-9]{4,16}$/;
+export const isPackId = (id) => PACK_ID.test(String(id));
 export const CONTENT_LEVELS = ['family', 'standard', 'spicy'];
 
 export const MIN_PLAYERS = 3;
@@ -120,8 +139,18 @@ export function normalizeSettings(s) {
   if (!['line', 'free'].includes(out.drawRule)) out.drawRule = 'line';
   out.drawLaps = Math.max(1, Math.min(4, parseInt(out.drawLaps, 10) || 2));
   const chosen = Array.isArray(out.categories) ? out.categories : [];
-  // Canonical order, and the 18+ topics only with the Spicy pack.
-  out.categories = CATEGORY_IDS.filter((id) => chosen.includes(id) && (out.content === 'spicy' || !ADULT_IDS.includes(id)));
+  // Canonical order, and the 18+ topics only with the Spicy pack. Community packs go after.
+  out.categories = [
+    ...CATEGORY_IDS.filter((id) => chosen.includes(id) && (out.content === 'spicy' || !ADULT_IDS.includes(id))),
+    ...[...new Set(chosen.filter(isPackId))].slice(0, MAX_PACKS),
+  ];
+  out.apart = !!out.apart;
+  {
+    const n = { ...DEFAULT_SETTINGS.night, ...((s && s.night) || {}) };
+    const modes = MODES.map((m) => m.id).filter((id) => Array.isArray(n.modes) && n.modes.includes(id));
+    out.night = { on: !!n.on, rounds: NIGHT_LENGTHS.includes(+n.rounds) ? +n.rounds : 8, modes: modes.length ? modes : ['classic'], shuffle: n.shuffle !== false };
+  }
+  out.clueLaps = Math.max(1, Math.min(3, parseInt(out.clueLaps, 10) || 2));
   out.imposters = Math.max(1, Math.min(15, parseInt(out.imposters, 10) || 1));
   out.timer = Math.max(0, Math.min(900, parseInt(out.timer, 10) || 0));
   out.knowEachOther = !!out.knowEachOther;
@@ -143,6 +172,11 @@ export const AVATARS = [
 export function defaultAvatar(i) { return AVATARS[i % AVATARS.length]; }
 export function cleanAvatar(a, i = 0) { return AVATARS.includes(a) ? a : defaultAvatar(i); }
 
+/** Built-in topics only (offline codes can't carry community packs). */
+export function withoutPacks(settings) {
+  return { ...settings, categories: (settings.categories || []).filter((id) => !isPackId(id)) };
+}
+
 export function extraRoleCount(settings) {
   if (settings.mode !== 'classic') return 0;
   return EXTRA_ROLES.reduce((n, r) => n + (settings.roles[r.id] ? (r.id === 'twins' ? 2 : 1) : 0), 0);
@@ -153,6 +187,7 @@ export function validate(settings, n) {
   if (n < MIN_PLAYERS) return `You need at least ${MIN_PLAYERS} players.`;
   if (n > MAX_PLAYERS) return `Maximum ${MAX_PLAYERS} players.`;
   if (settings.mode !== 'questions' && !settings.categories.length) return 'Pick at least one topic.';
+  if (settings.mode === 'teams') return n < 4 ? 'Rival Teams needs at least 4 players.' : null;
   if (settings.imposters > maxImposters(n, settings.mode)) {
     return `Too many imposters for ${n} players (max ${maxImposters(n, settings.mode)}).`;
   }
@@ -170,13 +205,24 @@ export function effectiveTimer(settings) {
 }
 
 // ---------- word + imposter selection ----------
-export function pickWord(categoryIds, recent = [], rng = cryptoRand, { lang = 'en', content = 'standard' } = {}) {
+export const BOARD_SIZE = 16;
+const usable = (c, content) => c.words.filter((w) => content !== 'family' || !w.mature);
+
+/**
+ * packs: { 'pack:id': { id, name, icon, adult, words: [{ word, hint, alt }] } } for community packs.
+ * minWords: only topics with at least this many usable words (Evidence Board).
+ */
+export function pickWord(categoryIds, recent = [], rng = cryptoRand, { lang = 'en', content = 'standard', packs = null, minWords = 0 } = {}) {
   // Canonical order, so every phone builds the identical pool from a seed.
   const all = categoriesFor(lang).filter((c) => content === 'spicy' || !c.adult);
-  const cats = all.filter((c) => categoryIds.includes(c.id));
+  const extra = categoryIds.filter(isPackId).map((id) => packs && packs[id])
+    .filter((c) => c && c.words && (content === 'spicy' || !c.adult) && (content !== 'family' || c.family));
+  const big = (c) => usable(c, content).length >= minWords;
+  let cats = [...all.filter((c) => categoryIds.includes(c.id)), ...extra].filter(big);
+  if (!cats.length) cats = all.filter(big);
   const pool = [];
-  for (const c of (cats.length ? cats : all)) {
-    for (const w of c.words) if (content !== 'family' || !w.mature) pool.push({ cat: c, w });
+  for (const c of cats) {
+    for (const w of usable(c, content)) pool.push({ cat: c, w });
   }
   const recentSet = new Set(recent);
   let fresh = pool.filter((p) => !recentSet.has(p.w.word));
@@ -223,7 +269,7 @@ export function createRound(players, rawSettings, ctx = {}) {
   const n = players.length;
   const mode = settings.mode;
 
-  let count = Math.min(settings.imposters, maxImposters(n, mode));
+  let count = mode === 'teams' ? 0 : Math.min(settings.imposters, maxImposters(n, mode));
   if (mode === 'mystery') {
     // Random count between 0 and the max chosen; 0 is a rare surprise.
     count = rng() < 0.12 ? 0 : 1 + randInt(count, rng);
@@ -240,11 +286,27 @@ export function createRound(players, rawSettings, ctx = {}) {
     cat = { id: 'questions', name: 'Questions', icon: '💬' };
     w = { word: q.q, alt: q.alt, hint: null };
   } else {
-    ({ cat, w } = pickWord(settings.categories, ctx.recent || [], rng, settings));
+    ({ cat, w } = pickWord(settings.categories, ctx.recent || [], rng, { ...settings, packs: ctx.packs, minWords: mode === 'board' ? BOARD_SIZE : 0 }));
+    w = { ...w };
+    // Community words may come without an undercover word: borrow another word from the topic.
+    if (!w.alt && (mode === 'undercover' || mode === 'teams')) {
+      const others = usable(cat, settings.content).filter((x) => x.word !== w.word);
+      w.alt = others.length ? pick(others, rng).word : w.word;
+    }
+  }
+  let board = null;
+  if (mode === 'board') {
+    const others = shuffle(usable(cat, settings.content).filter((x) => x.word !== w.word), rng).slice(0, BOARD_SIZE - 1).map((x) => x.word);
+    board = shuffle([w.word, ...others], rng);
   }
   const imposters = pickImposters(players, count, ctx.streaks || {}, rng);
   const roles = {};
   for (const p of players) roles[p.id] = imposters.includes(p.id) ? 'imposter' : 'crew';
+  if (mode === 'teams') {
+    const order = shuffle(players.map((p) => p.id), rng);
+    const sizeA = rng() < 0.5 ? Math.floor(n / 2) : Math.ceil(n / 2);
+    order.forEach((id, i) => { roles[id] = i < sizeA ? 'teamA' : 'teamB'; });
+  }
 
   let detectiveClue = null;
   let witnessClue = null;
@@ -291,8 +353,9 @@ export function createRound(players, rawSettings, ctx = {}) {
     categoryName: cat.name,
     categoryIcon: cat.icon,
     word: w.word,
-    hint: w.hint,
-    alt: w.alt,
+    hint: w.hint || null,
+    alt: w.alt || null,
+    board,
     imposters,
     count,
     roles,
@@ -306,7 +369,9 @@ export function createRound(players, rawSettings, ctx = {}) {
     lang: settings.lang,
     drawRule: settings.drawRule,
     drawLaps: settings.drawLaps,
-    clue: settings.clue,
+    apart: settings.apart && !['questions', 'draw'].includes(mode),
+    clueLaps: mode === 'blitz' ? 1 : settings.clueLaps,
+    clue: mode === 'board' ? 'category' : settings.clue,
     knowEachOther: settings.knowEachOther,
     timer: effectiveTimer(settings),
     playerIds: players.map((p) => p.id),
@@ -327,6 +392,17 @@ export function drawTurn(round, turn, present = null) {
   const total = n * (round.drawLaps || 2);
   return { pid: turn < total ? order[turn % n] : null, lap: Math.min(Math.floor(turn / n) + 1, round.drawLaps || 2), laps: round.drawLaps || 2, total, done: turn >= total };
 }
+/** Play apart: whose turn it is to type a clue after `turn` clues. */
+export function clueTurn(round, turn, present = null) {
+  return drawTurn({ ...round, drawLaps: round.clueLaps || 2 }, turn, present);
+}
+export function cleanClue(text) {
+  return String(text || '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 40);
+}
+
+/** Evidence Board coordinates: rows A–D, columns 1–4. */
+export function boardCell(i) { return i < 0 ? '' : 'ABCD'[Math.floor(i / 4)] + ((i % 4) + 1); }
+
 /** A stroke sent by a phone, checked and cleaned. */
 export function cleanStroke(st, colors) {
   if (!st || !Array.isArray(st.pts) || !st.pts.length) return null;
@@ -350,6 +426,29 @@ export function cardFor(round, id, nameOf = (x) => x, t = tEN) {
       category: cat,
       notes: [t('Undercover mode: someone has a slightly different word, and it might be you!'), t('Listen for a clue that feels a little off.')],
     };
+  }
+
+  if (round.mode === 'teams') {
+    return {
+      role: 'secret', tone: 'crew', stamp: t('CLASSIFIED'),
+      title: t('Your secret word'), word: role === 'teamA' ? round.word : round.alt, category: cat,
+      notes: [t('About half of you have this word. The rest have a similar one.'), t('Find your teammates without giving your word away. At the end you pick your team and guess the other word.')],
+    };
+  }
+
+  if (round.mode === 'board') {
+    const cell = round.board.indexOf(round.word);
+    if (role === 'imposter') {
+      if (round.knowEachOther) {
+        const partners = round.imposters.filter((x) => x !== id).map(nameOf);
+        if (partners.length) notes.push(t(partners.length === 1 ? 'Fellow imposter: {names}' : 'Fellow imposters: {names}', { names: partners.join(', ') }));
+      }
+      notes.push(t('The secret word is one of the 16 on the board. Work out which one from the clues.'));
+      return { role, tone: 'imposter', stamp: t('IMPOSTER'), title: t("You're the imposter"), word: null, category: cat, hint: null, board: round.board, cell: null, notes };
+    }
+    notes.push(t("It's square {cell} on the board.", { cell: boardCell(cell) }));
+    notes.push(t('Give clues niche enough to clear you, but vague enough not to help the imposter.'));
+    return { role, tone: 'crew', stamp: t('CREW'), title: t("You're crew"), word: round.word, category: cat, board: round.board, cell, notes };
   }
 
   if (round.mode === 'questions') {
@@ -435,13 +534,26 @@ export function cardFor(round, id, nameOf = (x) => x, t = tEN) {
  * For the end-of-round report: what this player had on their card, without
  * the generic advice. [{ icon, text }]
  */
-export function playerSecrets(round, id, nameOf = (x) => x, t = tEN) {
+export function playerSecrets(round, id, nameOf = (x) => x, t = tEN, teamResult = null) {
   const role = round.roles[id];
   if (!role) return [];
   const out = [];
   const isImp = role === 'imposter';
   const topic = `${round.categoryIcon} ${t(round.categoryName)}`;
-  if (round.mode === 'questions') {
+  if (round.mode === 'teams') {
+    out.push({ icon: '🔑', text: t('Word: {w}', { w: role === 'teamA' ? round.word : round.alt }) });
+    const r = teamResult && teamResult.per[id];
+    if (r) {
+      out.push({ icon: '🤝', text: t('Teammates: {c} right, {w} wrong', { c: r.correct, w: r.wrong }) });
+      if (r.guess) out.push({ icon: r.guessRight ? '🎯' : '❌', text: t('Guessed the other word: “{g}”', { g: r.guess }) });
+      out.push({ icon: '⭐', text: t(Math.abs(r.points) === 1 ? '{p} point' : '{p} points', { p: r.points > 0 ? '+' + r.points : r.points }) });
+    }
+    if (round.starter === id) out.push({ icon: '🎙️', text: t('Went first') });
+    return out;
+  }
+  if (round.mode === 'board' && isImp) {
+    out.push({ icon: '🤫', text: t('No word. Saw the board for {topic}', { topic }) });
+  } else if (round.mode === 'questions') {
     out.push({ icon: '❓', text: t('Question: {q}', { q: isImp ? round.alt : round.word }) });
   } else if (round.mode === 'undercover') {
     out.push({ icon: '🔑', text: isImp ? t('Word: {w} (the different one!)', { w: round.alt }) : t('Word: {w}', { w: round.word }) });
@@ -506,6 +618,13 @@ export function finalOutcomeAfterGuess(guessedRight) {
 
 export function outcomeText(outcome, round, t = tEN) {
   const many = round.imposters.length > 1;
+  if (outcome.type === 'teams') {
+    const sc = outcome.score || { avg: { A: 0, B: 0 } };
+    const sign = (v) => (v > 0 ? `+${v}` : `${v}`);
+    const line = t('Average points: “{a}” {pa} · “{b}” {pb}', { a: round.word, b: round.alt, pa: sign(sc.avg.A), pb: sign(sc.avg.B) });
+    if (!outcome.winner) return { title: t("It's a draw!"), stamp: t('DEADLOCK'), line };
+    return { title: t('Team “{w}” wins!', { w: outcome.winner === 'A' ? round.word : round.alt }), stamp: t('CASE CLOSED'), line };
+  }
   switch (outcome.reason) {
     case 'jester': return { title: t('Jester wins!'), stamp: t('FOOLED'), line: t('You accused the Jester: exactly what they wanted.') };
     case 'escaped': return { title: t('Imposters win!'), stamp: t('UNSOLVED'), line: many ? t('Wrong suspects. The imposters got away with it.') : t('Wrong suspect. The imposter got away with it.') };
@@ -518,11 +637,45 @@ export function outcomeText(outcome, round, t = tEN) {
   }
 }
 
+// ---------- Rival Teams ----------
+export function teamOf(round, id) {
+  const r = round.roles[id];
+  return r === 'teamA' ? 'A' : r === 'teamB' ? 'B' : null;
+}
+/** picks: { id: { mates: [ids], guess } } → per-player points and the winner (best average). */
+export function scoreTeams(round, picks = {}) {
+  const per = {};
+  const sum = { A: 0, B: 0 };
+  const size = { A: 0, B: 0 };
+  for (const id of round.playerIds) {
+    const me = teamOf(round, id);
+    if (!me) continue;
+    const p = picks[id] || {};
+    const mates = [...new Set(Array.isArray(p.mates) ? p.mates : [])].filter((x) => x !== id && x in round.roles);
+    const correct = mates.filter((x) => teamOf(round, x) === me).length;
+    const wrong = mates.length - correct;
+    const guess = String(p.guess || '').slice(0, 40);
+    const guessRight = !!guess && checkGuess(guess, me === 'A' ? round.alt : round.word);
+    const points = correct - wrong + (guessRight ? 2 : 0);
+    per[id] = { team: me, mates, correct, wrong, guess, guessRight, points };
+    sum[me] += points;
+    size[me] += 1;
+  }
+  const avg = { A: Math.round((sum.A / (size.A || 1)) * 10) / 10, B: Math.round((sum.B / (size.B || 1)) * 10) / 10 };
+  const winner = avg.A > avg.B ? 'A' : avg.B > avg.A ? 'B' : null;
+  return { per, sum, avg, winner };
+}
+export function teamOutcome(round, picks) {
+  const score = scoreTeams(round, picks);
+  return { type: 'teams', reason: score.winner ? 'team' : 'draw', winner: score.winner, score, correct: true };
+}
+
 /** Points gained by each player id. */
 export function scoreRound(round, outcome) {
   const pts = {};
   for (const [id, role] of Object.entries(round.roles)) {
     let p = 0;
+    if (outcome.type === 'teams') { pts[id] = outcome.winner && teamOf(round, id) === outcome.winner ? 1 : 0; continue; }
     if (outcome.type === 'crew' && CREW_TEAM.has(role)) p = 1;
     if (outcome.type === 'imposters' && IMP_TEAM.has(role)) p = 2;
     if (outcome.type === 'jester' && role === 'jester') p = 3;

@@ -14,9 +14,21 @@ run_worker_first = ["/api/*"]
 name = "ROOMS"
 class_name = "Room"
 
+[[durable_objects.bindings]]
+name = "PACKS"
+class_name = "PackStore"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["Room"]
+
+# Community word packs (one shared store).
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["PackStore"]
+
+# Optional: set a secret called ADMIN_KEY (Cloudflare dashboard → your Worker →
+# Settings → Variables and Secrets) to moderate community packs from the app.
 
 [observability]
 enabled = true

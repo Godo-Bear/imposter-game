@@ -4,14 +4,18 @@ import { DurableObject } from 'cloudflare:workers';
 import {
   DEFAULT_SETTINGS, MAX_PLAYERS, AVATARS, cleanAvatar, normalizeSettings, validate, createRound, cardFor,
   resolveAccusation, finalOutcomeAfterGuess, scoreRound, updateStreaks, pushRecent, checkGuess,
-  drawTurn, cleanStroke, playerSecrets,
+  drawTurn, cleanStroke, playerSecrets, clueTurn, cleanClue, isPackId, teamOutcome,
 } from '../public/js/shared/game.js';
 import { inkFor } from '../public/js/draw-colors.js';
 import { makeT, UI_LANGS } from '../public/js/shared/i18n.js';
+import { newNight, nightMode, nightSettings, recordRound, nightAwards } from '../public/js/shared/night.js';
+import { packToCategory } from '../public/js/shared/packs-core.js';
 
 const cleanLang = (l) => (UI_LANGS.some((x) => x.id === l) ? l : 'en');
 
 const ROOM_TTL = 6 * 60 * 60 * 1000; // idle rooms are wiped after 6h
+const MAX_TVS = 4;
+const CHAT_KEEP = 60;
 
 function rid(len = 12) {
   const a = new Uint8Array(len);
@@ -114,15 +118,17 @@ export class Room extends DurableObject {
     return r ? this.s.players.filter((p) => p.id in r.roles) : [];
   }
 
-  view(pid) {
+  view(pid, tv = false) {
     const s = this.s;
     const connected = this.connectedIds();
     const r = s.round;
-    const inRound = r && pid in r.roles;
+    const inRound = !!r && !!pid && pid in r.roles;
     const showAll = s.phase === 'results';
-    const tr = makeT((this.player(pid) || {}).lang);
+    const tr = makeT(tv ? s.tvLang : (this.player(pid) || {}).lang);
+    const night = s.night;
     return {
       t: 'state',
+      tv,
       you: pid,
       code: s.code,
       hostId: s.hostId,
@@ -147,6 +153,19 @@ export class Room extends DurableObject {
       myAnswer: (s.answers || {})[pid] || null,
       question: r && r.mode === 'questions' && (s.qRevealed || showAll) ? r.word : null,
       draw: s.draw ? { strokes: s.draw.strokes, turn: s.draw.turn, ...drawTurn(r, s.draw.turn) } : null,
+      // Play apart: typed clues, one per turn, and a chat.
+      clues: s.clues ? { list: s.clues.list, ...clueTurn(r, s.clues.turn) } : null,
+      chat: s.settings.apart ? (s.chat || []) : null,
+      // Rival Teams: who has picked their team.
+      teamsDone: s.picks ? Object.keys(s.picks) : null,
+      myPick: s.picks && pid ? s.picks[pid] || null : null,
+      packInfo: s.packInfo || {},
+      tvs: this.tvCount(),
+      night: night ? {
+        rounds: night.rounds, idx: night.idx, order: night.order, history: night.history, done: night.done,
+        last: night.idx + 1 >= night.rounds,
+      } : null,
+      awards: s.phase === 'awards' && night ? nightAwards(night, s.players.map((p, i) => ({ key: p.id, name: p.name, avatar: cleanAvatar(p.avatar, i) }))) : null,
       now: Date.now(),
       round: r ? {
         id: r.id,
@@ -157,27 +176,69 @@ export class Room extends DurableObject {
         voteCount: r.mode === 'mystery' ? null : r.imposters.length,
         drawRule: r.drawRule,
         drawLaps: r.drawLaps,
+        apart: !!r.apart,
+        clueLaps: r.clueLaps,
+        board: r.board || null,
         timer: r.timer,
         inRound,
         // Revealed to everyone once someone is accused correctly or the game ends
         imposters: (s.phase === 'guess' || showAll) ? r.imposters : null,
         roles: showAll ? r.roles : null,
         word: showAll ? r.word : null,
-        alt: showAll && (r.mode === 'undercover' || r.mode === 'questions') ? r.alt : null,
-        categoryName: showAll ? `${r.categoryIcon} ${r.categoryName}` : null,
+        alt: showAll && ['undercover', 'questions', 'teams'].includes(r.mode) ? r.alt : null,
+        // The Evidence Board shows its topic to everyone anyway.
+        categoryName: showAll || r.mode === 'board' ? `${r.categoryIcon} ${r.categoryName}` : null,
       } : null,
       card: inRound ? cardFor(r, pid, this.nameOf, tr) : null,
       // End-of-round report: what everyone had.
-      secrets: showAll ? Object.fromEntries(r.playerIds.map((id) => [id, playerSecrets(r, id, this.nameOf, tr)])) : null,
+      secrets: showAll ? Object.fromEntries(r.playerIds.map((id) => [id, playerSecrets(r, id, this.nameOf, tr, s.outcome && s.outcome.score)])) : null,
     };
   }
 
+  tvCount() {
+    let n = 0;
+    for (const ws of this.ctx.getWebSockets()) { const a = ws.deserializeAttachment(); if (a && a.tv && ws.readyState === 1) n += 1; }
+    return n;
+  }
+
   broadcast() {
+    let tvView = null;
     for (const ws of this.ctx.getWebSockets()) {
       const a = ws.deserializeAttachment();
-      if (!a || !a.pid) continue;
-      try { ws.send(JSON.stringify(this.view(a.pid))); } catch { /* closed */ }
+      if (!a || (!a.pid && !a.tv)) continue;
+      try {
+        if (a.tv) ws.send(tvView ||= JSON.stringify(this.view(null, true)));
+        else ws.send(JSON.stringify(this.view(a.pid)));
+      } catch { /* closed */ }
     }
+  }
+
+  // ---------- community packs ----------
+  packStore() { return this.env.PACKS ? this.env.PACKS.get(this.env.PACKS.idFromName('global')) : null; }
+  async loadPacks(ids, { played = false } = {}) {
+    const store = this.packStore();
+    if (!store || !ids.length) return {};
+    const res = await store.fetch('https://packs/api/packs/internal/get', { method: 'POST', body: JSON.stringify({ ids }) });
+    const { packs } = await res.json();
+    if (played && packs.length) {
+      try { await store.fetch('https://packs/api/packs/internal/played', { method: 'POST', body: JSON.stringify({ ids: packs.map((p) => p.id) }) }); } catch { /* */ }
+    }
+    return Object.fromEntries(packs.map((p) => [`pack:${p.id}`, p]));
+  }
+  /** Names and icons of the packs in the settings, so every phone can show them. */
+  async refreshPackInfo() {
+    const s = this.s;
+    const ids = s.settings.categories.filter(isPackId).map((id) => id.slice(5));
+    const known = s.packInfo || {};
+    const missing = ids.filter((id) => !known[`pack:${id}`]);
+    if (!missing.length) return false;
+    try {
+      const got = await this.loadPacks(missing);
+      s.packInfo = { ...known };
+      for (const [k, p] of Object.entries(got)) s.packInfo[k] = { name: p.name, icon: p.icon, words: p.words.length, rating: p.rating };
+      for (const id of missing) if (!s.packInfo[`pack:${id}`]) s.packInfo[`pack:${id}`] = { gone: true, name: '?', icon: '❔', words: 0 };
+      return true;
+    } catch { return false; }
   }
 
   send(ws, obj) {
@@ -187,13 +248,27 @@ export class Room extends DurableObject {
   isHost(pid) { return pid && pid === this.s.hostId; }
 
   // ---------- game transitions ----------
-  startRound() {
+  async startRound() {
     const s = this.s;
     const players = s.players.map((p) => ({ id: p.id, name: p.name }));
-    const settings = normalizeSettings(s.settings);
+    let settings = normalizeSettings(s.settings);
+    if (s.night) {
+      settings = nightSettings(settings, nightMode(s.night), players.length);
+      // Someone left and this mode no longer works: play Classic instead.
+      if (validate(settings, players.length)) settings = nightSettings(settings, 'classic', players.length);
+    }
     const err = validate(settings, players.length);
     if (err) return err;
-    const round = createRound(players, settings, { streaks: s.streaks, recent: s.recent });
+    let packs = {};
+    const packIds = settings.categories.filter(isPackId).map((id) => id.slice(5));
+    if (packIds.length && settings.mode !== 'questions') {
+      try {
+        const raw = await this.loadPacks(packIds, { played: true });
+        packs = Object.fromEntries(Object.entries(raw).map(([k, p]) => [k, packToCategory(p)]));
+      } catch { /* fall back to the built-in topics */ }
+      if (!Object.keys(packs).length && settings.categories.every(isPackId)) return "Couldn't load the community packs. Check your connection, or pick a built-in topic too.";
+    }
+    const round = createRound(players, settings, { streaks: s.streaks, recent: s.recent, packs });
     s.streaks = updateStreaks(s.streaks, players, round);
     s.recent = pushRecent(s.recent, round.word);
     s.round = round;
@@ -211,13 +286,32 @@ export class Room extends DurableObject {
     s.answers = {};
     s.qRevealed = false;
     s.draw = round.mode === 'draw' ? { strokes: [], turn: 0 } : null;
+    s.clues = round.apart ? { list: [], turn: 0 } : null;
+    s.picks = null;
+    s.recorded = false;
     return null;
   }
 
   startDiscussion() {
     const s = this.s;
     s.phase = 'discuss';
-    s.endsAt = s.round.timer ? Date.now() + s.round.timer * 1000 : null;
+    // Play apart: the timer starts once everyone has typed their clues.
+    s.endsAt = s.round.timer && !s.clues ? Date.now() + s.round.timer * 1000 : null;
+  }
+
+  clueDone() {
+    const s = this.s;
+    if (s.clues && clueTurn(s.round, s.clues.turn).done && s.round.timer && !s.endsAt && s.phase === 'discuss') {
+      s.endsAt = Date.now() + s.round.timer * 1000;
+    }
+  }
+
+  /** Game night: add the finished round to the night's stats (once). */
+  recordNight() {
+    const s = this.s;
+    if (!s.night || s.recorded || s.phase !== 'results' || !s.round || !s.outcome) return;
+    s.recorded = true;
+    recordRound(s.night, { round: s.round, outcome: s.outcome, accused: s.accused || [], votes: s.lastVotes || null, guess: s.guess });
   }
 
   finish(outcome) {
@@ -235,6 +329,7 @@ export class Room extends DurableObject {
     const r = s.round;
     const valid = [...new Set(targets)].filter((id) => id in r.roles);
     s.accused = valid;
+    s.lastVotes = Object.keys(s.votes || {}).length ? s.votes : null;
     const res = resolveAccusation(r, valid, { blockUsed: s.blockUsed });
     if (res.type === 'blocked') {
       s.blockUsed = true;
@@ -262,6 +357,17 @@ export class Room extends DurableObject {
     const s = this.s;
 
     if (msg.t === 'ping') { this.send(ws, { t: 'pong' }); return; }
+
+    // A TV or laptop showing the game to the room. It isn't a player.
+    if (msg.t === 'watch') {
+      if (!att.tv && this.tvCount() >= MAX_TVS) { this.send(ws, { t: 'error', msg: 'Too many TV screens are showing this room.', fatal: true }); return; }
+      ws.serializeAttachment({ pid: null, tv: true });
+      s.tvLang = cleanLang(msg.lang);
+      this.send(ws, this.view(null, true));
+      this.broadcast();
+      return;
+    }
+    if (att.tv) return;
 
     if (msg.t === 'join') {
       let p = msg.pid && this.player(msg.pid);
@@ -304,6 +410,7 @@ export class Room extends DurableObject {
       case 'settings':
         if (!host || s.phase !== 'lobby') return;
         s.settings = normalizeSettings({ ...s.settings, ...msg.settings });
+        if (s.settings.categories.some(isPackId)) await this.refreshPackInfo();
         break;
 
       case 'order': {
@@ -358,16 +465,87 @@ export class Room extends DurableObject {
       case 'again': {
         if (!host) return;
         if (msg.t === 'start' && s.phase !== 'lobby') return;
-        const err = this.startRound();
+        if (msg.t === 'start') s.night = normalizeSettings(s.settings).night.on ? newNight(normalizeSettings(s.settings).night) : null;
+        if (msg.t === 'again') {
+          this.recordNight();
+          if (s.night && s.night.done) { s.phase = 'awards'; break; }
+        }
+        const err = await this.startRound();
         if (err) { this.send(ws, { t: 'error', msg: err }); return; }
         break;
       }
+
+      case 'awards':
+        if (!host || !s.night || s.phase !== 'results') return;
+        this.recordNight();
+        s.phase = 'awards';
+        break;
 
       case 'lobby':
         if (!host) return;
         s.phase = 'lobby';
         s.round = null;
         s.endsAt = null;
+        s.night = null;
+        s.clues = null;
+        s.picks = null;
+        break;
+
+      case 'clue': {
+        // Play apart: the player whose turn it is types their clue.
+        if (!s.clues || s.phase !== 'discuss') return;
+        const turn = clueTurn(r, s.clues.turn);
+        if (turn.done || turn.pid !== pid) return;
+        const text = cleanClue(msg.text);
+        if (!text) return;
+        s.clues.list.push({ p: pid, text, lap: turn.lap });
+        s.clues.turn += 1;
+        this.clueDone();
+        break;
+      }
+
+      case 'passClue': {
+        // The host skips someone who's away.
+        if (!host || !s.clues || s.phase !== 'discuss') return;
+        const turn = clueTurn(r, s.clues.turn);
+        if (turn.done) return;
+        s.clues.list.push({ p: turn.pid, text: null, lap: turn.lap });
+        s.clues.turn += 1;
+        this.clueDone();
+        break;
+      }
+
+      case 'chat': {
+        if (!s.settings.apart) return;
+        const text = String(msg.text || '').replace(/[\u0000-\u001f]/g, '').replace(/\s+/g, ' ').trim().slice(0, 80);
+        const now = Date.now();
+        const me = this.player(pid);
+        if (!text || (me.lastChat && now - me.lastChat < 700)) return;
+        me.lastChat = now;
+        (s.chat ||= []).push({ p: pid, text, at: now });
+        if (s.chat.length > CHAT_KEEP) s.chat.splice(0, s.chat.length - CHAT_KEEP);
+        break;
+      }
+
+      case 'callTeams':
+        if (!host || s.phase !== 'discuss' || !r || r.mode !== 'teams') return;
+        s.phase = 'teams';
+        s.picks = {};
+        s.endsAt = null;
+        break;
+
+      case 'teamPick': {
+        if (s.phase !== 'teams' || !r || !(pid in r.roles)) return;
+        const mates = [...new Set(Array.isArray(msg.mates) ? msg.mates : [])].filter((id) => id in r.roles && id !== pid);
+        s.picks[pid] = { mates, guess: cleanClue(msg.guess) };
+        const conn = this.connectedIds();
+        if (r.playerIds.every((id) => s.picks[id] || !this.player(id) || !conn.has(id))) this.finish(teamOutcome(r, s.picks));
+        break;
+      }
+
+      case 'finishTeams':
+        if (!host || s.phase !== 'teams') return;
+        this.finish(teamOutcome(r, s.picks || {}));
         break;
 
       case 'ready':
@@ -394,7 +572,7 @@ export class Room extends DurableObject {
         const out = JSON.stringify({ t: 'ink', pid, stroke: { ...st, p: pid } });
         for (const sock of this.ctx.getWebSockets()) {
           const a = sock.deserializeAttachment();
-          if (a && a.pid && a.pid !== pid) try { sock.send(out); } catch { /* */ }
+          if (a && ((a.pid && a.pid !== pid) || a.tv)) try { sock.send(out); } catch { /* */ }
         }
         return;
       }
@@ -442,7 +620,7 @@ export class Room extends DurableObject {
         break;
 
       case 'callVote':
-        if (!host || s.phase !== 'discuss') return;
+        if (!host || s.phase !== 'discuss' || r.mode === 'teams') return;
         s.phase = 'vote';
         s.votes = {};
         s.endsAt = null;
@@ -473,8 +651,10 @@ export class Room extends DurableObject {
 
       case 'guess': {
         if (s.phase !== 'guess' || !r.imposters.includes(pid)) return;
-        const word = String(msg.word || '').slice(0, 40);
-        const right = checkGuess(word, r.word);
+        // Evidence Board: the imposter taps a square instead of typing.
+        const word = r.board ? String(r.board[+msg.cell] || '') : String(msg.word || '').slice(0, 40);
+        if (!word) return;
+        const right = r.board ? word === r.word : checkGuess(word, r.word);
         s.guess = { by: pid, word, right };
         this.finish(finalOutcomeAfterGuess(right));
         break;

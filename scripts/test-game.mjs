@@ -29,7 +29,8 @@ for (const m of MODES) {
   for (let i = 0; i < 200; i++) {
     const r = createRound(players, s, {});
     for (const p of players) assert.ok(cardFor(r, p.id, (x) => x), `${m.id} card`);
-    if (m.id !== 'mystery') assert.equal(r.imposters.length, 2, m.id);
+    if (m.id === 'teams') assert.equal(r.imposters.length, 0);
+    else if (m.id !== 'mystery') assert.equal(r.imposters.length, 2, m.id);
     if (m.id === 'blitz') assert.equal(r.timer, 90);
     const imp = r.imposters[0];
     if (imp) {
@@ -149,6 +150,130 @@ assert.ok(validate(normalizeSettings({}), 2));
   }
   for (const c of pos) assert.ok(c > 1700 && c < 2300, `speaking position skewed: ${pos}`);
   console.log(`imposter speaking position (5 players): ${pos.map((c) => (c / 100).toFixed(0) + '%').join(' ')}`);
+}
+
+// Evidence Board: 16 different words from one topic, secret word among them
+{
+  const { BOARD_SIZE, boardCell } = await import('../public/js/shared/game.js');
+  const s = normalizeSettings({ mode: 'board', categories: CATEGORIES.map((c) => c.id), clue: 'none' });
+  for (let i = 0; i < 300; i++) {
+    const r = createRound(players, s, {});
+    assert.equal(r.board.length, BOARD_SIZE);
+    assert.equal(new Set(r.board).size, BOARD_SIZE);
+    assert.ok(r.board.includes(r.word));
+    const cat = CATEGORIES.find((c) => c.id === r.categoryId);
+    for (const w of r.board) assert.ok(cat.words.some((x) => x.word === w), `${w} not in ${cat.id}`);
+    assert.equal(r.clue, 'category'); // the board already shows the topic
+    const crew = players.find((p) => !r.imposters.includes(p.id)).id;
+    const cc = cardFor(r, crew, (x) => x);
+    assert.equal(cc.word, r.word);
+    assert.equal(r.board[cc.cell], r.word);
+    assert.ok(cc.notes[0].includes(boardCell(cc.cell)));
+    const ic = cardFor(r, r.imposters[0], (x) => x);
+    assert.equal(ic.word, null);
+    assert.equal(ic.cell, null);
+  }
+  assert.equal(boardCell(0), 'A1');
+  assert.equal(boardCell(15), 'D4');
+}
+
+// Rival Teams: two near-equal teams with different words, scored by picks
+{
+  const { scoreTeams, teamOutcome, teamOf, scoreRound } = await import('../public/js/shared/game.js');
+  const s = normalizeSettings({ mode: 'teams', categories: ['food', 'animals'] });
+  assert.equal(validate(s, 3), 'Rival Teams needs at least 4 players.');
+  assert.equal(validate(s, 7), null);
+  for (let i = 0; i < 200; i++) {
+    const r = createRound(players, s, {});
+    const A = players.filter((p) => teamOf(r, p.id) === 'A').map((p) => p.id);
+    const B = players.filter((p) => teamOf(r, p.id) === 'B').map((p) => p.id);
+    assert.ok(Math.abs(A.length - B.length) <= 1);
+    assert.notEqual(r.word, r.alt);
+    assert.equal(cardFor(r, A[0]).word, r.word);
+    assert.equal(cardFor(r, B[0]).word, r.alt);
+  }
+  const r = createRound(players, s, {});
+  const A = players.filter((p) => teamOf(r, p.id) === 'A').map((p) => p.id);
+  const B = players.filter((p) => teamOf(r, p.id) === 'B').map((p) => p.id);
+  // Team A finds each other and guesses B's word; team B picks wrong people.
+  const picks = {};
+  for (const id of A) picks[id] = { mates: A.filter((x) => x !== id), guess: r.alt };
+  for (const id of B) picks[id] = { mates: [A[0]], guess: 'nope' };
+  const sc = scoreTeams(r, picks);
+  assert.equal(sc.per[A[0]].points, A.length - 1 + 2);
+  assert.equal(sc.per[B[0]].points, -1);
+  assert.equal(sc.winner, 'A');
+  const out = teamOutcome(r, picks);
+  const pts = scoreRound(r, out);
+  assert.equal(pts[A[0]], 1);
+  assert.equal(pts[B[0]], 0);
+  assert.equal(teamOutcome(r, {}).winner, null); // nobody picked: draw
+}
+
+// Community packs: used as topics, filtered by rating, undercover word borrowed
+{
+  const { packToCategory, badness, checkText, parseWordLines } = await import('../public/js/shared/packs-core.js');
+  const words = ['Mr Smith', 'Lunch queue', 'Fire drill', 'Bus stop', 'Gym class', 'Detention', 'Library', 'Prom', 'Locker', 'Canteen', 'Exam hall', 'Science lab', 'Football pitch', 'Art room', 'Playground', 'Head office'];
+  const pack = packToCategory({ id: 'abcd1234', name: 'Our School', icon: '🏫', rating: 'family', words: words.map((w) => ({ word: w })) });
+  const adult = packToCategory({ id: 'adult999', name: 'Late Night', icon: '🔥', rating: 'adult', words: words.map((w) => ({ word: w + '!' })) });
+  const packs = { [pack.id]: pack, [adult.id]: adult };
+  const s = normalizeSettings({ mode: 'classic', categories: [pack.id, adult.id], content: 'family' });
+  assert.deepEqual(s.categories, [pack.id, adult.id]);
+  for (let i = 0; i < 100; i++) {
+    const r = createRound(players, s, { packs });
+    assert.ok(words.includes(r.word), r.word); // the 18+ pack is skipped in family mode
+    assert.equal(r.categoryName, 'Our School');
+  }
+  const und = createRound(players, normalizeSettings({ mode: 'undercover', categories: [pack.id] }), { packs });
+  assert.ok(words.includes(und.alt) && und.alt !== und.word);
+  const brd = createRound(players, normalizeSettings({ mode: 'board', categories: [pack.id] }), { packs });
+  assert.ok(brd.board.every((w) => words.includes(w)));
+  // A pack id without data falls back to the built-in topics
+  const fb = createRound(players, normalizeSettings({ categories: ['pack:zzzz9999'] }), {});
+  assert.ok(CATEGORIES.some((c) => c.words.some((w) => w.word === fb.word)));
+  assert.equal(normalizeSettings({ categories: ['pack:<script>', 'food'] }).categories.join(), 'food');
+  // Word filter: catches the bad stuff, not innocent words
+  for (const ok of ['Scunthorpe', 'Grapes', 'Therapist', 'Classroom', 'Peacock', 'Assassin', 'Shiitake', 'Cocktail', 'Computadora', 'Negro', 'Analysis']) assert.equal(badness(ok), null, ok);
+  assert.equal(badness('sh1t'), 'rude');
+  assert.equal(badness('f u c k'), 'rude');
+  assert.ok(checkText('visit www.example.com'));
+  assert.equal(checkText('Shot glass', 'standard'), null);
+  assert.equal(parseWordLines('Pizza | cheesy\npizza\n\nTaco').length, 2);
+}
+
+// Game night: every mode comes up, stats add up, everyone gets an award
+{
+  const { newNight, nightMode, recordRound, nightAwards, nightError } = await import('../public/js/shared/night.js');
+  const { finalOutcomeAfterGuess } = await import('../public/js/shared/game.js');
+  const cfg = { on: true, rounds: 8, modes: ['classic', 'undercover', 'board', 'teams'], shuffle: true };
+  const night = newNight(cfg);
+  assert.equal(night.order.length, 8);
+  for (const m of cfg.modes) assert.ok(night.order.slice(0, 4).includes(m));
+  for (let i = 1; i < 8; i++) assert.notEqual(night.order[i], night.order[i - 1]);
+  const base = normalizeSettings({ night: cfg, categories: ['food', 'animals', 'places'] });
+  assert.equal(nightError(base, 7), null);
+  assert.ok(nightError(base, 3)); // Rival Teams needs 4
+  const { teamOutcome } = await import('../public/js/shared/game.js');
+  // A fixed seed, so this simulated night plays out the same way every run.
+  let seed = 12345;
+  const rng = () => { seed = (seed * 1103515245 + 12345) % 2147483648; return seed / 2147483648; };
+  while (!night.done) {
+    const mode = nightMode(night);
+    const r = createRound(players, { ...base, mode }, { rng });
+    const outcome = mode === 'teams' ? teamOutcome(r, {}) : resolveAccusation(r, r.imposters).type === 'guess' ? finalOutcomeAfterGuess(false) : resolveAccusation(r, r.imposters);
+    const votes = Object.fromEntries(players.map((p) => [p.id, [players[(players.indexOf(p) + 1) % players.length].id]]));
+    recordRound(night, { round: r, outcome, accused: r.imposters, votes });
+  }
+  assert.equal(night.history.length, 8);
+  const awards = nightAwards(night, players.map((p) => ({ key: p.id, name: p.name })));
+  for (const p of players) assert.ok(awards.some((a) => a.winners.some((w) => w.key === p.id)), `${p.name} got no award`);
+  assert.ok(awards.some((a) => a.key === 'mvp'));
+  // Ties on wins are settled by imposter wins, then right votes.
+  const tied = { rounds: 3, idx: 3, done: true, order: [], history: [], stats: {
+    a: { played: 3, wins: 2, impWins: 1, rightVotes: 0 }, b: { played: 3, wins: 2, impWins: 0, rightVotes: 2 },
+    c: { played: 3, wins: 2, impWins: 0, rightVotes: 1 }, d: { played: 3, wins: 1 } } };
+  const mvp = nightAwards(tied, ['a', 'b', 'c', 'd'].map((key) => ({ key, name: key }))).find((a) => a.key === 'mvp');
+  assert.deepEqual(mvp.winners.map((w) => w.key), ['a']);
 }
 
 console.log('All game logic tests passed ✔');

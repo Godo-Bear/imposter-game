@@ -21,7 +21,8 @@ export async function roomStatus(code) {
 }
 
 export class OnlineClient {
-  constructor({ onInk, code, name, avatar, onState, onError, onStatus, onKicked }) {
+  constructor({ onInk, code, name, avatar, onState, onError, onStatus, onKicked, watch = false }) {
+    this.watch = watch; // a TV screen: watches the room, isn't a player
     this.code = code.toUpperCase();
     this.name = name;
     this.avatar = avatar;
@@ -33,7 +34,7 @@ export class OnlineClient {
     this.closed = false;
     this.retry = 0;
     const s = loadSession();
-    if (s && s.code === this.code) { this.pid = s.pid; this.token = s.token; this.name = name || s.name; }
+    if (!watch && s && s.code === this.code) { this.pid = s.pid; this.token = s.token; this.name = name || s.name; }
     this.connect();
   }
 
@@ -45,7 +46,8 @@ export class OnlineClient {
 
     ws.onopen = () => {
       this.retry = 0;
-      ws.send(JSON.stringify({ t: 'join', name: this.name, pid: this.pid, token: this.token, avatar: this.avatar, lang: document.documentElement.lang || 'en' }));
+      const lang = document.documentElement.lang || 'en';
+      ws.send(JSON.stringify(this.watch ? { t: 'watch', lang } : { t: 'join', name: this.name, pid: this.pid, token: this.token, avatar: this.avatar, lang }));
       this.onStatus && this.onStatus('online');
       clearInterval(this.pinger);
       this.pinger = setInterval(() => this.send({ t: 'ping' }), 25000);
