@@ -6,7 +6,7 @@ import {
   NIGHT_LENGTHS,
 } from './shared/game.js';
 import { newNight, nightMode, nightSettings, nightError, recordRound, nightAwards, sideIcon } from './shared/night.js';
-import { PACK_ICONS, PACK_LIMITS, parseWordLines, screenWords, checkPackMeta } from './shared/packs-core.js';
+import { PACK_ICONS, PACK_LIMITS, parseWordLines, screenWords, checkPackMeta, wordKey } from './shared/packs-core.js';
 import * as Packs from './packs.js';
 import { CATEGORIES } from './shared/words.js';
 import { categoriesFor, LANGS } from './shared/bank.js';
@@ -1233,6 +1233,17 @@ Pizza | Italian"></textarea>
     const words = parseWordLines(N.words);
     const { bad } = screenWords(words, N.rating);
     const ok = words.length - bad.length;
+    const ai = S.ai || {};
+    const aiBox = ai.enabled ? `
+      <section class="panel tight ai-box">
+        <div class="set-row col"><div class="txt"><b>✨ Make it with AI</b><small>Type any topic and the AI writes the words and hints for you, in the language and for the people you picked above. Check them before you publish.</small></div>
+          <div class="ai-row"><input id="aitheme" class="text-input" data-input="aitheme" maxlength="40" placeholder="e.g. Harry Potter, 90s cartoons, the beach" value="${esc(ai.theme || '')}" autocomplete="off" />
+          <button class="btn btn-gold small" data-act="aiMake" ${ai.busy ? 'disabled' : ''}>${ai.busy ? '⏳ Thinking…' : '✨ Make words'}</button></div>
+          ${ai.existing ? `<button class="btn btn-ghost small" data-act="packOpen" data-arg="${esc(ai.existing.id)}">📦 There's already a pack called “${esc(ai.existing.name)}”. Open it</button>` : ''}
+          ${ai.made ? `<p class="help" style="margin:0">✨ The AI wrote these words in ${esc(langInfo(N.lang).name)}. Fix or delete anything that's wrong.</p>
+          <button class="btn btn-ghost small" data-act="aiFresh" ${ai.busy ? 'disabled' : ''}>🔄 Ask for more words</button>` : ''}
+        </div>
+      </section>` : '';
     return `${topbar('Make a word pack', { back: 'go:packs' })}
       <div class="panel tight">
         <div class="set-row col"><div class="txt"><b>Name</b></div>
@@ -1244,7 +1255,7 @@ Pizza | Italian"></textarea>
         <div class="set-row col"><div class="txt"><b>Who is it for?</b></div>
           <div class="seg">${[['family', '👨‍👩‍👧 Family'], ['standard', '🙂 Everyone'], ['adult', '🌶️ 18+']].map(([k, l]) => `<button class="${N.rating === k ? 'on' : ''}" data-act="packRating" data-arg="${k}">${l}</button>`).join('')}</div></div>
         <button class="set-row pref" data-act="packOpenToggle" aria-pressed="${N.open}"><div class="txt"><b>✏️ Let anyone add words</b><small>Turn off if only you should add words.</small></div><span class="switch ${N.open ? 'on' : ''}" aria-hidden="true"></span></button>
-      </div>
+      </div>${aiBox}
       <section class="group"><h3 class="group-title">🔤 Words <span class="muted" id="pcount">${esc(tr(wordCountText(ok)))}</span></h3>
         <textarea id="pwords" class="text-input area" data-input="pwords" rows="9" placeholder="One word per line. Add a hint for the imposter after a | if you like:
 Mr Jones | maths
@@ -1980,6 +1991,36 @@ function newPackDraft() {
   return S.newPack;
 }
 
+/** Asks the AI helper for words on S.ai.theme and puts them in the new-pack draft. */
+async function makeWithAi(fresh) {
+  const N = newPackDraft();
+  const ai = S.ai;
+  const theme = (ai.theme || '').trim();
+  if (theme.length < 2) { toast('Type a topic first.'); return; }
+  if (!navigator.onLine) { toast('The AI helper needs internet.'); return; }
+  ai.busy = true;
+  render();
+  try {
+    const r = await Packs.aiTopic(theme, N.lang, N.rating, fresh);
+    // Keep anything the person already typed, then add the AI's words.
+    const mine = parseWordLines(N.words);
+    const have = new Set(mine.map((w) => wordKey(w.word)));
+    const extra = r.words.filter((w) => !have.has(wordKey(w.word)));
+    N.words = [...mine, ...extra].map((w) => (w.hint ? `${w.word} | ${w.hint}` : w.word)).join('\n');
+    if (!N.name.trim()) N.name = r.name;
+    if (N.icon === '🎲') N.icon = r.icon;
+    Object.assign(ai, { made: true, cached: !!r.cached, existing: r.existing || null });
+    // render() keeps what's typed in the boxes, so put the new text in them too.
+    const box = document.getElementById('pwords'); if (box) box.value = N.words;
+    const nm = document.getElementById('pname'); if (nm) nm.value = N.name;
+    play.reveal();
+  } catch (e) {
+    toast(e.message);
+  }
+  ai.busy = false;
+  if (S.screen === 'pack-new') render();
+}
+
 /** "3 words (need at least 6)" / "✓ 12 words" for the new-pack counter. */
 function wordCountText(n) {
   const words = wordsText(n);
@@ -2595,7 +2636,16 @@ const A = {
     const id = el.dataset.arg;
     setPackInGame(id, !curSettings().categories.includes(`pack:${id}`));
   },
-  packNew() { newPackDraft(); go('pack-new'); },
+  packNew() {
+    newPackDraft();
+    S.ai = { ...(S.ai || {}), busy: false, existing: null };
+    go('pack-new');
+    if (S.ai.enabled == null && navigator.onLine) {
+      Packs.aiStatus().then((r) => { S.ai.enabled = !!r.enabled; if (S.screen === 'pack-new') render(); }).catch(() => {});
+    }
+  },
+  aiMake() { makeWithAi(false); },
+  aiFresh() { makeWithAi(true); },
   packIcon(el) { S.newPack.icon = el.dataset.arg; render(); },
   packLang(el) { S.newPack.lang = el.dataset.arg; render(); },
   packRating(el) { S.newPack.rating = el.dataset.arg; render(); },
@@ -3199,6 +3249,8 @@ document.addEventListener('input', (e) => {
   } else if (kind === 'joinCode' || kind === 'tvcode') {
     el.value = el.value.toUpperCase().replace(/[^A-Z]/g, '');
     if (kind === 'joinCode') S.joinCode = el.value;
+  } else if (kind === 'aitheme') {
+    S.ai.theme = el.value;
   } else if (kind === 'pname') {
     S.newPack.name = el.value;
   } else if (kind === 'pename') {
@@ -3235,6 +3287,9 @@ document.addEventListener('keydown', (e) => {
     e.preventDefault(); A.sendClue();
   } else if (el.id === 'chatmsg') {
     e.preventDefault(); A.sendChat();
+  } else if (el.id === 'aitheme') {
+    e.preventDefault();
+    A.aiMake();
   } else if (el.id === 'packq') {
     e.preventDefault(); A.packsSearch();
   } else if (el.id === 'tvcode') {

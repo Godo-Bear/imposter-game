@@ -53,6 +53,9 @@ export const editPack = (id, patch) => api(`/${id}/edit`, { method: 'POST', body
 export const deletePack = (id) => api(`/${id}/delete`, { method: 'POST', body: {} });
 export const reportPack = (id, word, reason) => api(`/${id}/report`, { method: 'POST', body: { word, reason } });
 export const restorePack = (id) => api(`/${id}/restore`, { method: 'POST', body: {} });
+// AI topic helper (only works if the site has a Groq key set up).
+export const aiStatus = () => api('/ai');
+export const aiTopic = (theme, lang, rating, fresh = false) => api('/ai', { method: 'POST', body: { theme, lang, rating, fresh } });
 
 // ---------- local copies ----------
 export function cachedPacks() {

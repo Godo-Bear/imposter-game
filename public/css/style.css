@@ -840,3 +840,9 @@ body.tv-mode .chat-list { max-height: 50vh; }
 body.tv-mode .starter-name { font-size: clamp(30px, 3.4vw, 52px); }
 body.tv-mode .sticky-bottom:empty { display: none; }
 @media (max-width: 800px) { .tv-grid { grid-template-columns: 1fr; } }
+
+/* AI topic helper on the "Make a word pack" screen */
+.ai-box { border: 1px solid color-mix(in srgb, var(--gold) 45%, transparent); background: linear-gradient(135deg, color-mix(in srgb, var(--gold) 10%, var(--panel)), var(--panel)); }
+.ai-row { display: flex; gap: 8px; align-items: stretch; }
+.ai-row .text-input { flex: 1; min-width: 0; }
+.ai-row .btn { flex: none; width: auto; white-space: nowrap; }

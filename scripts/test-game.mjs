@@ -386,3 +386,38 @@ const off = await import('../public/js/shared/offline-code.js');
   console.log('Spanish & French words, questions and translations ✔');
 }
 console.log('Offline code tests passed ✔');
+
+// ---------- AI topic helper (with a fake Groq) ----------
+{
+  const { askGroq, cleanResult, readReply, AiError } = await import('../src/ai.js');
+  const reply = (obj, status = 200) => async () => new Response(JSON.stringify(status === 200 ? { choices: [{ message: { content: 'Sure!\n' + JSON.stringify(obj) } }] } : { error: {} }), { status });
+  const words = ['Hogwarts|wizard school', 'Quidditch|broomsticks', 'Dumbledore|old wizard', 'Hedwig|owl', 'Snape|potions', 'Platform|train', 'Wand|wand stick', 'Supercalifragilisticexpialidocious'];
+  const good = { name: 'Harry Potter', icon: '🧙', words: words.map((l) => ({ word: l.split('|')[0], hint: l.split('|')[1] || '' })) };
+  const env = { GROQ_API_KEY: 'test' };
+  const r = await askGroq(env, 'Harry Potter', 'en', 'family', reply(good));
+  assert.equal(r.name, 'Harry Potter');
+  assert.equal(r.icon, '🧙');
+  assert.ok(r.words.some((w) => w.word === 'Hogwarts' && w.hint === 'wizard school'));
+  assert.equal(r.words.find((w) => w.word === 'Wand').hint, null); // hint gave the word away
+  assert.ok(!r.words.some((w) => w.word.startsWith('Supercali'))); // too long: dropped, not cut short
+  // A retired model is skipped; the next one is used.
+  let calls = 0;
+  const flaky = async (url, init) => { calls += 1; return calls === 1 ? new Response('{}', { status: 404 }) : reply(good)(url, init); };
+  assert.equal((await askGroq(env, 'Harry Potter', 'en', 'family', flaky)).words.length, 7);
+  assert.equal(JSON.parse((await (async () => { let b; await askGroq(env, 'x y', 'en', 'family', async (u, i) => { b = i.body; return reply(good)(); }); return b; })())).model, 'openai/gpt-oss-120b');
+  // Out of free allowance, refused topics, rubbish replies.
+  await assert.rejects(askGroq(env, 'Harry Potter', 'en', 'family', reply(null, 429)), (e) => e instanceof AiError && e.status === 429);
+  // One busy model: the next is tried.
+  let busy = 0;
+  const oneBusy = async (url, init) => { busy += 1; return busy === 1 ? new Response('{}', { status: 429 }) : reply(good)(url, init); };
+  assert.equal((await askGroq(env, 'Harry Potter', 'en', 'family', oneBusy)).name, 'Harry Potter');
+  assert.equal(busy, 2);
+  assert.throws(() => cleanResult({ error: 'unsuitable' }, 'x', 'family'), /won't make a pack/);
+  assert.throws(() => cleanResult({ words: ['a', 'b'] }, 'x', 'family'), /enough words/);
+  assert.equal(readReply('no json here'), null);
+  // Rude words are filtered by the pack rules; a bad icon falls back.
+  const rude = cleanResult({ name: 'ok pack', icon: 'not-emoji', words: [...words.slice(0, 7), 'shit'] }, 'x', 'family');
+  assert.ok(!rude.words.some((w) => w.word === 'shit'));
+  assert.equal(rude.icon, '🎲');
+  console.log('AI topic helper tests passed ✔');
+}

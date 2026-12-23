@@ -52,6 +52,7 @@ Pick how many cases (5, 8, 10 or 12) and which modes to rotate through, in order
 
 ## 🌍 Community word packs
 Anyone can make a word pack (a name, an icon, a language, who it's for, and at least 6 words, each with an optional hint). Packs are stored on the server and **everyone who uses the site can find and play them**. If the maker leaves *Let anyone add words* on, other players can add words too. Packs show up as extra topics next to the built-in ones; a pack needs 16+ words to be used in Evidence Board.
+- **✨ Make it with AI:** on the *Make a word pack* screen, type any topic (e.g. "Harry Potter") and the AI writes the words and hints in the pack's language and for its audience. You check and fix them before publishing. It uses Groq (see *Deploying*). Each phone can use it 5 times a day and the whole site 250 times a day (Groq's free plan allows about 100 requests a day per model, and the helper uses three) (change with an `AI_DAILY_LIMIT` variable), and a topic someone already asked for reuses the saved list. The AI's words go through the same word filter.
 - **Safety:** links, emails and phone numbers are blocked, a word filter blocks slurs everywhere and rude words outside 18+ packs, and adding is rate-limited. Anyone can report a pack or a word; after 3 different reports it's hidden until a moderator looks at it.
 - **Offline:** packs you add to your game are saved on your phone, so they still work in pass & play without internet. Offline multi-phone codes only use built-in topics.
 - **Moderating:** set an `ADMIN_KEY` secret on the Worker (see *Deploying*). Then in the app open **Word packs → 🛡️ Moderators**, type the key, and you can see reported packs, remove words from any pack, delete packs and restore hidden ones.
@@ -117,6 +118,7 @@ public/                 static app (served by Workers Static Assets)
 src/worker.js           Worker: routes /api/* and serves the app
 src/room.js             Durable Object: one per online room (WebSockets)
 src/packs.js            Durable Object: the shared community word pack store (SQLite)
+src/ai.js               AI topic helper (asks Groq for a word list, then cleans it)
 wrangler.toml           Cloudflare config
 ```
 
@@ -127,6 +129,8 @@ Connected via the Cloudflare dashboard (Workers → Import a repository):
 - **Deploy command:** `npx wrangler deploy`
 
 Durable Objects use the SQLite backend, which is included on the free Workers plan. The word pack store is added by migration `v2` in `wrangler.toml`; `wrangler deploy` applies it automatically.
+
+**AI helper key (optional):** make a free API key at console.groq.com, then add it like the moderator key below, as a **Secret** named `GROQ_API_KEY`. Without it, the *Make it with AI* box simply doesn't appear. It uses the `openai/gpt-oss-120b` model and falls back to others if Groq retires it; set a `GROQ_MODEL` variable to try a different model first.
 
 **Moderator key (optional, for word packs):** in the Cloudflare dashboard open **Workers & Pages → imposter-game → Settings → Variables and Secrets → Add**, choose type **Secret**, name it `ADMIN_KEY` and give it a long random value (or run `npx wrangler secret put ADMIN_KEY`). Keep it private: anyone with it can delete packs. Without it, everything works except the moderator tools.
 

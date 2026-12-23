@@ -2,12 +2,18 @@
 // so a pack made on one phone is there for everyone who opens the site.
 import { DurableObject } from 'cloudflare:workers';
 import {
-  PACK_LIMITS, checkPackMeta, cleanText, parseWordLines, screenWords, wordKey,
+  PACK_LIMITS, checkPackMeta, checkText, cleanText, parseWordLines, screenWords, wordKey,
 } from '../public/js/shared/packs-core.js';
+import { AiError, askGroq } from './ai.js';
 
 const HIDE_AT = 3; // distinct reports before a pack or word is hidden
 const HOUR = 60 * 60 * 1000;
-const LIMITS = { create: 5, words: 150, report: 30, edit: 60 }; // per person per hour
+const DAY = 24 * HOUR;
+// Per person per hour, except the AI helper, which is per day. aiSite is the whole
+// site's daily total, kept under Groq's free allowance (about 100 a day per model) (change with AI_DAILY_LIMIT).
+const LIMITS = { create: 5, words: 150, report: 30, edit: 60, ai: 5, aiSite: 250 };
+const WINDOW = { ai: DAY, aiSite: DAY };
+const AI_KEEP = 30 * DAY; // how long a generated list is reused for the same theme
 const ID_ALPH = 'abcdefghijkmnpqrstuvwxyz23456789';
 const LANGS = ['en', 'es', 'fr'];
 
@@ -49,19 +55,20 @@ export class PackStore extends DurableObject {
         reports INTEGER DEFAULT 0, hidden INTEGER DEFAULT 0, PRIMARY KEY (pack, k));
       CREATE TABLE IF NOT EXISTS reports (pack TEXT, k TEXT, by TEXT, reason TEXT, created INTEGER, PRIMARY KEY (pack, k, by));
       CREATE TABLE IF NOT EXISTS limits (k TEXT PRIMARY KEY, win INTEGER, n INTEGER);
+      CREATE TABLE IF NOT EXISTS ai_cache (k TEXT PRIMARY KEY, data TEXT, created INTEGER);
     `);
   }
 
   rows(q, ...args) { return this.sql.exec(q, ...args).toArray(); }
   row(q, ...args) { return this.rows(q, ...args)[0] || null; }
 
-  /** True if this person may do `kind` `n` more times this hour (and counts it). */
-  allow(who, kind, n = 1) {
+  /** True if this person may do `kind` `n` more times this hour/day (and counts it). */
+  allow(who, kind, n = 1, max = LIMITS[kind]) {
     const key = `${kind}:${who}`;
-    const win = Math.floor(Date.now() / HOUR);
+    const win = Math.floor(Date.now() / (WINDOW[kind] || HOUR));
     const r = this.row('SELECT win, n FROM limits WHERE k = ?', key);
     const used = r && r.win === win ? r.n : 0;
-    if (used + n > LIMITS[kind]) return false;
+    if (used + n > max) return false;
     this.sql.exec('INSERT OR REPLACE INTO limits (k, win, n) VALUES (?, ?, ?)', key, win, used + n);
     return true;
   }
@@ -104,6 +111,38 @@ export class PackStore extends DurableObject {
     return { added, skipped };
   }
 
+  async ai(request, body, { who, admin }) {
+    const enabled = !!this.env.GROQ_API_KEY;
+    if (request.method === 'GET') return json({ enabled });
+    if (!enabled) return fail('The AI helper isn\'t set up on this site yet.', 503);
+    const theme = cleanText(body.theme, 40);
+    const lang = LANGS.includes(body.lang) ? body.lang : 'en';
+    const rating = ['family', 'standard', 'adult'].includes(body.rating) ? body.rating : 'standard';
+    if (theme.length < 2) return fail('Type a topic first.');
+    const why = checkText(theme, rating);
+    if (why) return fail(why);
+    const key = `${lang}:${rating}:${wordKey(theme)}`;
+    // Someone already made a pack with this name? Point them to it.
+    const clash = this.row('SELECT id, name FROM packs WHERE lang = ? AND name_key = ? AND hidden = 0 AND nwords >= ?', lang, wordKey(theme), PACK_LIMITS.minWords);
+    const existing = clash ? { id: clash.id, name: clash.name } : null;
+    const hit = this.row('SELECT data, created FROM ai_cache WHERE k = ?', key);
+    if (hit && Date.now() - hit.created < AI_KEEP && !body.fresh) return json({ ...JSON.parse(hit.data), existing, cached: true });
+    if (!admin) {
+      if (!this.allow(who, 'ai')) return fail(`You've used the AI helper ${LIMITS.ai} times today. Try again tomorrow, or type the words yourself.`, 429);
+      if (!this.allow('site', 'aiSite', 1, +this.env.AI_DAILY_LIMIT || LIMITS.aiSite)) return fail('The AI helper is very busy today. Try again tomorrow, or type the words yourself.', 429);
+    }
+    let draft;
+    try {
+      draft = await askGroq(this.env, theme, lang, rating);
+    } catch (e) {
+      if (e instanceof AiError) return fail(e.message, e.status);
+      return fail('The AI helper isn\'t working right now. Try again later.', 502);
+    }
+    this.sql.exec('INSERT OR REPLACE INTO ai_cache (k, data, created) VALUES (?, ?, ?)', key, JSON.stringify(draft), Date.now());
+    this.sql.exec('DELETE FROM ai_cache WHERE created < ?', Date.now() - AI_KEEP);
+    return json({ ...draft, existing, cached: false });
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     const path = url.pathname.replace(/^\/api\/packs/, '').replace(/\/$/, '');
@@ -135,6 +174,9 @@ export class PackStore extends DurableObject {
       for (const id of (body.ids || []).slice(0, 8)) this.sql.exec('UPDATE packs SET plays = plays + 1 WHERE id = ?', String(id));
       return json({ ok: true });
     }
+
+    // ---- AI topic helper ----
+    if (path === '/ai') return this.ai(request, body, { who, admin });
 
     // ---- list ----
     if (path === '' && request.method === 'GET') {

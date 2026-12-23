@@ -1,7 +1,7 @@
 // Service worker: makes Alibi installable and fully playable offline.
 // Strategy: serve from cache instantly, refresh the cache in the background
 // (stale-while-revalidate), so the app opens even with no or bad signal.
-const VERSION = 'alibi-v11';
+const VERSION = 'alibi-v12';
 const CORE = [
   '/',
   '/css/style.css',

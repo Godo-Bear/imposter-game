@@ -796,6 +796,25 @@ export default {
     "You've added a lot of words this hour. Try again later.": "Tu as ajouté beaucoup de mots cette heure-ci. Réessaie plus tard.",
     // --- Evidence Board, Rival Teams, game night, word packs, playing apart, TV ---
     "Too big.": "Trop volumineux.",
+    // --- Evidence Board, Rival Teams, game night, word packs, playing apart, TV ---
+    "Make it with AI": "Crée-le avec l’IA",
+    "Type any topic and the AI writes the words and hints for you, in the language and for the people you picked above. Check them before you publish.": "Tape n’importe quel thème et l’IA écrit les mots et les indices pour toi, dans la langue et pour le public choisis plus haut. Vérifie-les avant de publier.",
+    "e.g. Harry Potter, 90s cartoons, the beach": "ex. Harry Potter, dessins animés des années 90, la plage",
+    "Thinking…": "Réflexion…",
+    "Make words": "Créer des mots",
+    "Ask for more words": "Demander plus de mots",
+    "Type a topic first.": "Tape d’abord un thème.",
+    "The AI helper needs internet.": "L’assistant IA a besoin d’internet.",
+    "The AI helper isn't set up on this site yet.": "L’assistant IA n’est pas encore configuré sur ce site.",
+    "The AI helper is very busy today. Try again tomorrow, or type the words yourself.": "L’assistant IA est très demandé aujourd’hui. Réessaie demain ou tape les mots toi-même.",
+    "The AI helper isn't working right now. Try again later.": "L’assistant IA ne fonctionne pas pour le moment. Réessaie plus tard.",
+    "The AI took too long to answer. Try again.": "L’IA a mis trop de temps à répondre. Réessaie.",
+    "The AI helper isn't set up properly on this site.": "L’assistant IA n’est pas bien configuré sur ce site.",
+    "The AI gave a muddled answer. Try again.": "L’IA a donné une réponse confuse. Réessaie.",
+    "The AI won't make a pack about that. Try a different topic.": "L’IA ne fera pas de pack sur ça. Essaie un autre thème.",
+    "The AI couldn't think of enough words for that. Try a different topic.": "L’IA n’a pas trouvé assez de mots pour ça. Essaie un autre thème.",
+    // --- Evidence Board, Rival Teams, game night, word packs, playing apart, TV ---
+    "The AI helper is busy right now. Try again in a few minutes.": "L’assistant IA est occupé pour le moment. Réessaie dans quelques minutes.",
   },
 
   patterns: [
@@ -907,6 +926,10 @@ export default {
     ["(.+) needs at least (\\d+) players\\.", "$1 nécessite au moins $2 joueurs."],
     // --- Evidence Board, Rival Teams, game night, word packs, playing apart, TV ---
     ["Guess “(.+)”", "Deviner « $1 »"],
+    // --- Evidence Board, Rival Teams, game night, word packs, playing apart, TV ---
+    ["The AI wrote these words in (.+)\\. Fix or delete anything that's wrong\\.", "L’IA a écrit ces mots en $1. Corrige ou supprime ce qui ne va pas."],
+    ["There's already a pack called “(.+)”\\. Open it", "Il existe déjà un pack appelé « $1 ». Ouvre-le"],
+    ["You've used the AI helper (\\d+) times today\\. Try again tomorrow, or type the words yourself\\.", "Tu as déjà utilisé l’assistant IA $1 fois aujourd’hui. Reviens demain ou tape les mots toi-même."],
   ],
 
   html: {
