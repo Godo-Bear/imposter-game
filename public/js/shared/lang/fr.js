@@ -815,6 +815,8 @@ export default {
     "The AI couldn't think of enough words for that. Try a different topic.": "L’IA n’a pas trouvé assez de mots pour ça. Essaie un autre thème.",
     // --- Evidence Board, Rival Teams, game night, word packs, playing apart, TV ---
     "The AI helper is busy right now. Try again in a few minutes.": "L’assistant IA est occupé pour le moment. Réessaie dans quelques minutes.",
+    // --- Evidence Board, Rival Teams, game night, word packs, playing apart, TV ---
+    "A new version of Alibi is ready. It loads next time you open it.": "Une nouvelle version d’Alibi est prête. Elle se chargera à la prochaine ouverture.",
   },
 
   patterns: [

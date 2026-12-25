@@ -3348,9 +3348,21 @@ window.addEventListener('hashchange', () => {
   }
   if (S.screen !== 'online') render();
   if ('serviceWorker' in navigator && window.isSecureContext) {
+    let hadController = !!navigator.serviceWorker.controller;
     navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' })
-      .then((reg) => { reg.update().catch(() => {}); })
+      .then((reg) => {
+        reg.update().catch(() => {});
+        // Home-screen apps can stay open for days: look for updates whenever Alibi comes back.
+        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reg.update().catch(() => {}); });
+      })
       .catch(() => {});
+    // A new version took over: load it now if nothing would be lost, otherwise next time.
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) { hadController = true; return; } // first install, not an update
+      const safe = ['home', 'packs', 'pack', 'multi', 'online-menu', 'mode', 'tv-join'].includes(S.screen) && !S.modal;
+      if (safe) setTimeout(() => location.reload(), 800);
+      else toast('🆕 A new version of Alibi is ready. It loads next time you open it.');
+    });
     // Re-check once the new worker takes control and has filled its cache.
     navigator.serviceWorker.addEventListener('controllerchange', () => setTimeout(checkOfflineReady, 500));
     navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'cached') checkOfflineReady(); });

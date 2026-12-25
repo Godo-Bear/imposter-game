@@ -3,6 +3,8 @@
 name = "imposter-game"
 main = "src/worker.js"
 compatibility_date = "2025-11-01"
+# Keep variables added in the Cloudflare dashboard when deploying from GitHub.
+keep_vars = true
 
 [assets]
 directory = "./public"
